@@ -1,0 +1,85 @@
+# Rancob Web: sinkron cloud (web-first, langkah 2)
+
+Status: **rancangan**, 30 November 2026. Belum ada kode.
+
+## Tujuan
+
+Rancob Web menjadi produk utama. Percobaan yang dibuat di web bisa disimpan ke akun,
+dibuka di browser lain, dan nanti dibuka di aplikasi Android dengan data yang sama.
+Pro yang dibeli di web jadi bermakna di web: percobaan aktif tak terbatas dan sinkron.
+
+Di luar cakupan tahap ini: foto, jurnal kegiatan, kolaborasi di web, dan analisis
+lanjutan (lingkup analisis tetap sampai uji lanjut).
+
+## Keadaan sekarang (hasil pemeriksaan)
+
+| Bagian | Sekarang | Dampak |
+|---|---|---|
+| Penyimpanan web | `localStorage` kunci `rancob.web.v1`, model sendiri (`app/js/model.js`) | Perlu pengubah ke format dokumen Android |
+| Format cloud | `rancob_documents.document` = JSON `version: 1` berisi salinan baris tabel Drift per percobaan (`experiments`, `treatments`, `plots`, `parameters`, `observation_sessions`, `session_parameters`, `observations`, `factors`, `factor_levels`, `plot_notes`, `photos`, `outlier_reviews`, `field_logs`, `field_log_photos`, `activity_plots`). Kodec: `lib/data/research_document.dart` (repo aplikasi) | Web harus menulis baris dengan kolom dan ID yang sama persis |
+| Tulis | RPC `public.rancob_write_document(id, expected_revision, operation_id, document, deleted)` dengan revisi optimistis | Konflik harus ditangani (revisi berubah) |
+| Baca | `rancob_documents` lewat REST, dijaga RLS per pemilik/anggota | Cukup `select` |
+| Aturan paket (server) | Gratis: 1 dokumen hidup; Pro: tak terbatas (`20261125020000_free_sync_one_experiment.sql`, galat `PT402`) | Web cukup menampilkan galat server dengan bahasa yang jelas |
+| Sesi akun | `/akun/` menyimpan token di `sessionStorage` (`rancob.akun.session`), per tab, tanpa penyegaran | Perlu sesi bersama `/app/` dan penyegaran token |
+| Keamanan halaman | `/app/` memakai CSP `connect-src 'none'` dan privasi menjanjikan data tidak dikirim | CSP dan teks privasi harus diubah, hanya ke origin Supabase |
+| Branch tertahan `next/v2-agrokompleks` | Analisis lanjutan (Levene, transformasi, Kruskal-Wallis), bukan sinkron | Tidak dipakai di sini |
+
+## Prinsip
+
+1. **Satu format.** Web membaca dan menulis dokumen `version: 1` yang sama dengan Android.
+   Tidak ada format cloud kedua.
+2. **Jangan menghapus yang tidak dipahami.** Saat menyimpan dokumen yang dibuat di Android,
+   web hanya mengganti tabel yang ia kelola (rancangan, perlakuan, petak, parameter, sesi,
+   pengamatan, faktor) dan menyalin apa adanya tabel lain (foto, jurnal, catatan, tinjauan
+   pencilan). Baris dengan kolom yang tidak dikenal juga dipertahankan.
+3. **Lokal dulu, cloud bila diminta.** Tanpa akun, web tetap seperti sekarang. Sinkron hanya
+   untuk percobaan yang pengguna pilih "Simpan ke akun".
+4. **Server yang memutuskan paket.** Web tidak menghitung batas sendiri, hanya menampilkan
+   jawaban server.
+5. **Statistik tidak berubah.** Mesin hitung tetap `agri_core` yang sama.
+
+## Tahapan
+
+### W1: Pengubah format (tanpa jaringan)
+- Fungsi murni `toDocument(webExperiment, baseDocument?)` dan `fromDocument(document)`
+  di `app/js/cloud-format.js`, atau di Dart `core/` bila lebih aman untuk tipe data.
+- ID memakai `uid()` 32 heks yang sudah ada (cocok dengan aturan `^[0-9a-f]{32}$`).
+- **Uji kecocokan dua arah:** dokumen hasil web diperiksa oleh `ResearchDocument.parse`
+  di repo aplikasi (tes Dart dengan berkas contoh), dan dokumen asli dari Android dibuka
+  di web lalu disimpan ulang tanpa kehilangan baris.
+- Syarat keluar: tes dua arah lulus untuk RAL, RAK, dan faktorial 2–3 faktor.
+
+### W2: Sesi bersama dan izin jaringan
+- Satu modul sesi dipakai `/akun/` dan `/app/`, dengan token penyegaran dan masa berlaku.
+- CSP `/app/`: `connect-src` hanya `https://wxfvupvzxiudmmeyjxqw.supabase.co`.
+- Perbarui privasi dan beranda: data di browser, kecuali percobaan yang Anda simpan ke akun.
+- Syarat keluar: masuk di `/akun/` dikenali di `/app/`, token yang kedaluwarsa disegarkan.
+
+### W3: Simpan, buka, perbarui
+- Tombol "Simpan ke akun" per percobaan, daftar "Di akun Anda", dan "Buka di browser ini".
+- Simpan memakai revisi yang terakhir dibaca. Jika revisi berubah: tawarkan
+  "Pakai versi cloud" atau "Timpa dengan versi ini" (yang kedua hanya pemilik/editor).
+- Galat `PT402` ditampilkan sebagai "Paket Gratis menyinkronkan 1 percobaan" dengan tautan ke Pro.
+- Hapus dari cloud hanya untuk pemilik, dengan konfirmasi.
+- Syarat keluar: percobaan dibuat di web, disimpan, dibuka di browser lain, diubah, disimpan
+  lagi tanpa kehilangan data; dicoba dengan akun Gratis dan Pro.
+
+### W4: Pro bermakna di web
+- Pro: percobaan aktif tak terbatas di web (batas lokal 1 percobaan dilepas bila akun Pro).
+- Halaman paket: Pro berlaku di web dan Android.
+- Syarat keluar: teks paket, syarat, dan privasi sesuai perilaku nyata.
+
+### W5: Android sebagai klien kedua
+- Uji silang dengan aplikasi: percobaan dari web muncul di Android dan sebaliknya.
+- Setelah itu Play Console dan pembelian lewat Google Play bisa menyusul. Aplikasi tidak
+  boleh menautkan ke pembelian web (kebijakan Payments Google Play).
+
+## Risiko
+
+| Risiko | Mitigasi |
+|---|---|
+| Web merusak dokumen Android | Prinsip 2 dan tes dua arah dengan dokumen asli |
+| Dua perangkat menyimpan bersamaan | Revisi optimistis yang sudah ada di server |
+| Janji privasi lama ("tidak dikirim") | Ubah teks bersamaan dengan rilis W2 |
+| Token di `sessionStorage` hilang per tab | Modul sesi bersama di W2 |
+| Lingkup melebar (foto, jurnal) | Di luar cakupan; tabel itu hanya disalin |
