@@ -42,6 +42,11 @@ function render(keepPlace) {
     restore = { tag: active.tagName, index: [...app.querySelectorAll(active.tagName)].indexOf(active) };
   }
   const hash = location.hash || '#/';
+  for (const a of document.querySelectorAll('.sb-nav .sb-link')) {
+    const href = a.getAttribute('href');
+    if (href === '#/') a.classList.toggle('active', hash === '#/' || hash.startsWith('#/e/'));
+    else if (href === '#/baru') a.classList.toggle('active', hash === '#/baru');
+  }
   const m = hash.match(/^#\/e\/([\w]+)(?:\/(\w+))?/);
   let node;
   if (hash === '#/baru') node = views.newExperiment();

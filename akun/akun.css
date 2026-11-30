@@ -1,4 +1,98 @@
-/* Account page: styles on top of ../style.css (variables, header, cards, buttons). */
+/* Account page: true Web App Shell + Billing & Supervisor Dashboard styles. */
+body.webapp-body { margin: 0; background: var(--bg); }
+.webapp-shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+
+.app-sidebar {
+  position: sticky; top: 0; height: 100vh; box-sizing: border-box;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 16px;
+  padding: 18px 14px; background: var(--surface); border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+.sb-top { display: flex; flex-direction: column; gap: 20px; }
+.sb-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px; text-decoration: none; color: var(--text); }
+.sb-brand-text { display: flex; flex-direction: column; line-height: 1.2; }
+.sb-brand-text strong { font-size: 16px; font-weight: 700; }
+.sb-badge { font-size: 11px; font-weight: 600; color: var(--muted); }
+
+.sb-nav { display: flex; flex-direction: column; gap: 4px; }
+.sb-team-slot { display: flex; flex-direction: column; gap: 4px; }
+.sb-section { margin: 12px 12px 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.sb-link {
+  display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box;
+  padding: 10px 12px; border: 0; border-radius: 12px; background: transparent;
+  color: var(--muted); text-decoration: none; font: inherit; font-size: 14px; font-weight: 600;
+  text-align: left; cursor: pointer; transition: background .15s, color .15s;
+}
+.sb-link:hover { background: var(--bg); color: var(--text); }
+.sb-link.active, .sb-link[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-strong); }
+.sb-ico {
+  width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
+}
+
+.sb-foot { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+.sb-meta-links { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 0 8px; font-size: 12px; }
+.sb-meta-links a { color: var(--muted); text-decoration: none; }
+.sb-meta-links a:hover { color: var(--primary); text-decoration: underline; }
+.sb-lang {
+  align-self: flex-start; margin-left: 8px; padding: 5px 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--muted);
+  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.sb-lang:hover { border-color: var(--primary); color: var(--primary); }
+
+.app-main-col { display: flex; flex-direction: column; min-width: 0; }
+.app-topbar {
+  position: sticky; top: 0; z-index: 15; height: 58px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 0 24px; background: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: blur(10px); border-bottom: 1px solid var(--border);
+}
+.topbar-left, .topbar-right { display: flex; align-items: center; gap: 10px; }
+.topbar-mobile-brand { display: none; align-items: center; gap: 8px; text-decoration: none; color: var(--text); font-size: 15px; }
+.topbar-mobile-brand .logo { width: 28px; height: 28px; }
+.topbar-crumb { font-size: 14px; font-weight: 700; color: var(--text); }
+.topbar-btn {
+  display: inline-flex; align-items: center; padding: 7px 13px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  text-decoration: none; font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+.topbar-btn:hover { border-color: var(--primary); color: var(--primary); }
+
+.app-canvas { width: 100%; max-width: 1120px; margin: 0 auto; padding: 24px 28px 40px; box-sizing: border-box; }
+.canvas-foot { margin-top: 28px; font-size: 12px; color: var(--muted); text-align: center; }
+
+.auth-shell { max-width: 460px; margin: 28px auto 12px; }
+.auth-head { margin-bottom: 16px; }
+.auth-head h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -.02em; }
+.auth-head p { margin: 0; font-size: 14px; color: var(--muted); }
+
+.profile-banner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 18px 20px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border);
+  box-shadow: 0 1px 3px rgba(20, 32, 24, 0.04);
+}
+.profile-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.profile-who h1 { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.25; }
+.profile-who p { margin: 2px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.profile-details { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+.profile-details > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); }
+.profile-details > summary:hover { color: var(--primary); }
+
+.billing-split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(280px, 5fr); gap: 18px; align-items: start; }
+.seats-split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(280px, 5fr); gap: 18px; align-items: start; }
+@media (max-width: 920px) {
+  .billing-split, .seats-split { grid-template-columns: 1fr; }
+}
+@media (max-width: 880px) {
+  .webapp-shell { grid-template-columns: 1fr; }
+  .app-sidebar { display: none; }
+  .topbar-mobile-brand { display: inline-flex; }
+  .topbar-crumb { display: none; }
+  .app-topbar { padding: 0 14px; }
+  .app-canvas { padding: 18px 16px 32px; }
+}
+
 .beta { margin: 24px 0 0; }
 .linkbtn { background: none; border: 0; padding: 4px 0; color: var(--muted); font: inherit; font-size: 15px; cursor: pointer; text-decoration: underline; }
 .linkbtn:hover { color: var(--primary); }
@@ -257,11 +351,10 @@ select.plain-select {
 .btn.sm { padding: 6px 12px; min-height: 36px; font-size: 13px; }
 
 .assign-box {
-  margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border);
   display: flex; flex-direction: column; gap: 12px;
 }
-.assign-grid { display: grid; grid-template-columns: 1fr 1fr 140px; gap: 10px; }
-@media (max-width: 680px) { .assign-grid { grid-template-columns: 1fr; } }
+.assign-box h3 { margin: 0; font-size: 17px; }
+.assign-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
 
 /* Supervisor Dashboard */
 .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 14px 0; }

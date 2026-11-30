@@ -58,11 +58,26 @@ export function createViews(ctx) {
 
   // ------------------------------------------------------------------ home
 
+  let homeQuery = '';
+  let homeFilter = 'all'; // 'all' | 'active' | 'archive'
+
   function home() {
     const { experiments } = store.state;
     const limit = ctx.info.freeActiveLimit;
     const active = M.activeCount(store.state);
     const example = experiments.find((e) => e.isSample);
+
+    let totalFilled = 0;
+    let totalPlots = 0;
+    for (const e of experiments) {
+      if (e.archived) continue;
+      const sessions = sortedSessions(e);
+      if (e.parameters.length && sessions.length) {
+        const p = M.progress(e, sessions[0].id, e.parameters[0].id);
+        totalFilled += p.filled;
+        totalPlots += p.total;
+      }
+    }
 
     const fileInput = h('input', {
       type: 'file', accept: '.json,application/json', class: 'sr', tabindex: '-1', 'aria-label': t('home.import'),
@@ -85,34 +100,110 @@ export function createViews(ctx) {
     const card = (e) => {
       const sessions = sortedSessions(e);
       const prog = e.parameters.length && sessions.length ? M.progress(e, sessions[0].id, e.parameters[0].id) : null;
-      return h('a', { class: 'exp-card', href: `#/e/${e.id}/layout` },
-        h('span', { class: 'exp-head' }, h('strong', {}, e.title),
-          h('span', { class: 'exp-tags' }, tag(designName(e)), e.isSample ? tag(t('tag.example'), 'accent') : null, e.archived ? tag(t('tag.archived'), 'accent') : null)),
-        h('span', { class: 'muted small' }, [e.crop, e.location].filter(Boolean).join(' · ') || ' '),
-        prog ? h('span', { class: 'muted small' }, t('home.progress', prog)) : null);
+      const pct = prog && prog.total > 0 ? Math.round((prog.filled / prog.total) * 100) : 0;
+      const meta = t('home.cardMeta', { t: e.treatments.length, r: e.reps, p: e.plots.length });
+
+      return h('article', { class: `exp-card${e.archived ? ' archived' : ''}` },
+        h('a', { class: 'exp-card-main', href: `#/e/${e.id}/layout` },
+          h('div', { class: 'exp-tags' },
+            tag(designName(e)),
+            e.crop ? tag(e.crop, 'soft') : null,
+            e.isSample ? tag(t('tag.example'), 'accent') : null,
+            e.archived ? tag(t('tag.archived'), 'accent') : null),
+          h('h3', { class: 'exp-card-title' }, e.title),
+          h('p', { class: 'exp-card-sub' }, [e.location, meta].filter(Boolean).join(' · ')),
+          prog ? h('div', { class: 'exp-prog-wrap' },
+            h('div', { class: 'exp-prog-head' },
+              h('span', { class: 'muted small' }, t('home.progress', prog)),
+              h('strong', { class: 'exp-pct' }, `${pct}%`)),
+            h('progress', { class: 'exp-bar', value: String(pct), max: '100' })) : null),
+        h('div', { class: 'exp-card-foot' },
+          h('a', { class: 'exp-qlink', href: `#/e/${e.id}/layout` }, t('home.quickLayout')),
+          h('a', { class: 'exp-qlink', href: `#/e/${e.id}/entry` }, t('home.quickEntry')),
+          h('a', { class: 'exp-qlink primary', href: `#/e/${e.id}/analysis` }, t('home.quickAnalysis'))));
     };
 
-    return h('div', {},
-      h('h1', {}, t('home.title')),
-      h('p', { class: 'lead' }, t('home.lead')),
+    const q = homeQuery.trim().toLowerCase();
+    const visible = experiments
+      .filter((e) => {
+        if (homeFilter === 'active' && e.archived) return false;
+        if (homeFilter === 'archive' && !e.archived) return false;
+        if (!q) return true;
+        return `${e.title} ${e.crop ?? ''} ${e.location ?? ''}`.toLowerCase().includes(q);
+      })
+      .sort((a, b) => Number(Boolean(a.archived)) - Number(Boolean(b.archived)));
+
+    const filterPill = (key, labelKey) => h('button', {
+      type: 'button',
+      class: 'chip',
+      'aria-pressed': String(homeFilter === key),
+      onclick: () => { homeFilter = key; ctx.rerender(); },
+    }, t(labelKey));
+
+    const searchInput = h('input', {
+      type: 'text',
+      class: 'dash-search',
+      placeholder: t('home.searchPh'),
+      value: homeQuery,
+      oninput: (ev) => { homeQuery = ev.target.value; ctx.rerender(); },
+    });
+
+    const plotPct = totalPlots > 0 ? Math.round((totalFilled / totalPlots) * 100) : 0;
+
+    return h('div', { class: 'dash-page' },
+      h('div', { class: 'dash-head' },
+        h('div', {},
+          h('h1', {}, t('home.title')),
+          h('p', { class: 'lead' }, t('home.lead'))),
+        h('div', { class: 'dash-actions' },
+          example
+            ? h('a', { class: 'btn ghost sm', href: `#/e/${example.id}/analysis` }, t('home.openExample'))
+            : h('button', { class: 'btn ghost sm', type: 'button', onclick: () => {
+              const e = store.add(M.makeExample(core, ctx.lang()));
+              const s = selFor(e);
+              s.test = 'dmrt';
+              ctx.go(`#/e/${e.id}/analysis`);
+            } }, t('home.example')),
+          h('button', { class: 'btn ghost sm', type: 'button', onclick: () => fileInput.click() }, t('home.import')),
+          h('a', { class: 'btn primary sm', href: '#/baru' }, t('home.new')),
+          fileInput)),
+
       store.persistent ? null : h('div', { class: 'card note', role: 'alert' }, t('home.noStorage')),
-      h('div', { class: 'card soft' }, h('strong', {}, t('home.localTitle')), h('p', {}, t('home.localBody'))),
-      h('div', { class: 'actions' },
-        h('a', { class: 'btn primary', href: '#/baru' }, t('home.new')),
-        example
-          ? h('a', { class: 'btn ghost', href: `#/e/${example.id}/analysis` }, t('home.openExample'))
-          : h('button', { class: 'btn ghost', type: 'button', onclick: () => {
-            const e = store.add(M.makeExample(core, ctx.lang()));
-            const s = selFor(e);
-            s.test = 'dmrt';
-            ctx.go(`#/e/${e.id}/analysis`);
-          } }, t('home.example')),
-        h('button', { class: 'btn ghost', type: 'button', onclick: () => fileInput.click() }, t('home.import')),
-        fileInput),
-      h('p', { class: 'small muted' }, t('home.limit', { active, limit }), ' ', t('home.limitNote')),
-      experiments.length
-        ? h('div', { class: 'exp-list' }, experiments.filter((e) => !e.archived).map(card), experiments.filter((e) => e.archived).map(card))
-        : h('p', { class: 'muted' }, t('home.empty')));
+
+      h('section', { class: 'kpi-strip', 'aria-label': t('home.title') },
+        h('div', { class: 'kpi-box' },
+          h('span', { class: 'kpi-k' }, t('home.kpiActive')),
+          h('strong', { class: 'kpi-v' }, `${active} / ${limit}`),
+          h('progress', { class: 'exp-bar', value: String(Math.min(active, limit)), max: String(limit) })),
+        h('div', { class: 'kpi-box' },
+          h('span', { class: 'kpi-k' }, t('home.kpiPlots')),
+          h('strong', { class: 'kpi-v' }, totalPlots ? `${totalFilled} / ${totalPlots}` : '0'),
+          h('span', { class: 'kpi-sub' }, totalPlots ? `${plotPct}%` : '—')),
+        h('div', { class: 'kpi-box' },
+          h('span', { class: 'kpi-k' }, t('home.kpiTotal')),
+          h('strong', { class: 'kpi-v' }, String(experiments.length)),
+          h('span', { class: 'kpi-sub' }, t('home.limit', { active, limit }))),
+        h('a', { class: 'kpi-box kpi-cta', href: '../akun/' },
+          h('span', { class: 'kpi-k' }, t('home.kpiAccount')),
+          h('strong', { class: 'kpi-v kpi-v-sm' }, t('home.kpiAccountCta')),
+          h('span', { class: 'kpi-sub' }, 'Pro · Tim 3/6/12 · Supervisor'))),
+
+      h('div', { class: 'dash-toolbar' },
+        searchInput,
+        h('div', { class: 'dash-filters' },
+          filterPill('all', 'home.filterAll'),
+          filterPill('active', 'home.filterActive'),
+          filterPill('archive', 'home.filterArchive'))),
+
+      experiments.length === 0
+        ? h('div', { class: 'empty-panel' }, h('p', { class: 'muted' }, t('home.empty')))
+        : visible.length === 0
+          ? h('div', { class: 'empty-panel' }, h('p', { class: 'muted' }, t('home.noMatch')))
+          : h('div', { class: 'exp-list' }, visible.map(card)),
+
+      h('div', { class: 'local-strip' },
+        h('strong', {}, t('home.localTitle')),
+        h('span', {}, ' — ', t('home.localBody'), ' ', t('home.limitNote'))));
   }
 
   // ------------------------------------------------------------------- new

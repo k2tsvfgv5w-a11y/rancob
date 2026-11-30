@@ -21,6 +21,7 @@ const auth = createAuth({ url: SUPABASE_URL, key: SUPABASE_KEY });
 const proClient = createProClient({ url: SUPABASE_URL, key: SUPABASE_KEY });
 const root = document.getElementById('akun');
 const mainEl = document.getElementById('isi');
+const sbTeamNav = document.getElementById('sb-team-nav');
 const RESEND_SECONDS = 60;
 
 const safe = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
@@ -463,21 +464,22 @@ function teamBillingSection() {
       }),
     }, busy ? t('pro.paying') : t('team.payBtn', { total: fmtRp(priced.totalIdr) })));
 
-  return h('div', { class: 'billing-controls' },
-    h('div', { class: 'team-calc' },
-      h('div', { class: 'team-calc-head' },
-        h('strong', null, t('team.calcTitle')),
-        h('span', { class: 'team-people-pill' }, t('team.calcPeople', { n: state.pro.people }))),
-      slider,
-      h('div', { class: 'team-ticks' },
-        h('span', null, '3'),
-        h('span', null, '6'),
-        h('span', null, '12'),
-        h('span', null, '20')),
-      h('p', { class: 'muted small' }, t('team.calcHint'))),
-    tierCards,
-    addonRow,
-    field('f-team-name', t('team.nameLabel'), nameInput),
+  return h('div', { class: 'billing-split' },
+    h('div', { class: 'billing-controls' },
+      h('div', { class: 'team-calc' },
+        h('div', { class: 'team-calc-head' },
+          h('strong', null, t('team.calcTitle')),
+          h('span', { class: 'team-people-pill' }, t('team.calcPeople', { n: state.pro.people }))),
+        slider,
+        h('div', { class: 'team-ticks' },
+          h('span', null, '3'),
+          h('span', null, '6'),
+          h('span', null, '12'),
+          h('span', null, '20')),
+        h('p', { class: 'muted small' }, t('team.calcHint'))),
+      tierCards,
+      addonRow,
+      field('f-team-name', t('team.nameLabel'), nameInput)),
     summary);
 }
 
@@ -674,20 +676,21 @@ function seatManagerCard() {
         onclick: () => payPlan('team_addon_year', { extraSeats: 1 }),
       }, t('team.addonBtn', { price: fmtRp(TEAM_ADDON_PRICE.year) }))));
 
-  return h('div', { class: 'card' },
-    h('div', { class: 'seat-head' },
-      h('div', null,
-        h('h2', null, t('team.seatsTitle')),
-        h('p', { class: 'muted small' }, t('team.seatsDesc'))),
-      h('div', { class: 'seat-meter' },
-        h('progress', { class: 'spv-bar', value: String(used), max: String(cap) }),
-        h('strong', null, t('team.seatsUsage', { used, cap })))),
-    state.team.msg ? h('p', { class: `msg ${state.team.msg.kind}`, role: state.team.msg.kind === 'error' ? 'alert' : 'status' }, t(state.team.msg.key, state.team.msg.vars)) : null,
-    h('form', { class: 'rename-row', onsubmit: handleTeamRename },
-      renameInput,
-      h('button', { type: 'submit', class: 'btn ghost sm', disabled: state.team.busy }, t('team.renameBtn'))),
-    memberRows,
-    assignSection);
+  return h('div', { class: 'seats-split' },
+    h('div', { class: 'card' },
+      h('div', { class: 'seat-head' },
+        h('div', null,
+          h('h2', null, t('team.seatsTitle')),
+          h('p', { class: 'muted small' }, t('team.seatsDesc'))),
+        h('div', { class: 'seat-meter' },
+          h('progress', { class: 'spv-bar', value: String(used), max: String(cap) }),
+          h('strong', null, t('team.seatsUsage', { used, cap })))),
+      state.team.msg ? h('p', { class: `msg ${state.team.msg.kind}`, role: state.team.msg.kind === 'error' ? 'alert' : 'status' }, t(state.team.msg.key, state.team.msg.vars)) : null,
+      h('form', { class: 'rename-row', onsubmit: handleTeamRename },
+        renameInput,
+        h('button', { type: 'submit', class: 'btn ghost sm', disabled: state.team.busy }, t('team.renameBtn'))),
+      memberRows),
+    h('div', { class: 'card' }, assignSection));
 }
 
 // ---- Supervisor-ONLY: Live Multi-PIC Experiment Dashboard ----
@@ -814,15 +817,53 @@ function supervisorDashboardCard() {
 }
 
 function profileCard() {
-  return h('div', { class: 'card' },
-    h('h2', null, t('prof.title')),
-    h('p', { class: 'who-line' }, t('in.as', { email: state.user.email })),
-    profileRows(),
-    h('p', { class: 'muted' }, t('in.body')),
-    h('div', { class: 'actions' },
-      h('a', { class: 'btn primary', href: '../app/' }, t('in.app')),
-      h('button', { type: 'button', class: 'btn ghost', onclick: signOut }, t('btn.signout'))),
-    h('p', { class: 'small' }, h('a', { href: '../hapus-data.html' }, t('in.delete'))));
+  return h('div', { class: 'profile-banner' },
+    h('div', { class: 'profile-who' },
+      avatarEl(),
+      h('div', null,
+        h('h1', null, t('prof.title')),
+        h('p', null, t('in.as', { email: state.user.email })))),
+    h('div', { class: 'row' },
+      h('a', { class: 'btn primary sm', href: '../app/' }, t('in.app')),
+      h('button', { type: 'button', class: 'btn ghost sm', onclick: signOut }, t('btn.signout'))),
+    h('details', { class: 'profile-details' },
+      h('summary', null, t('prof.id')),
+      profileRows(),
+      h('p', { class: 'muted small' }, t('in.body')),
+      h('p', { class: 'small' }, h('a', { href: '../hapus-data.html' }, t('in.delete')))));
+}
+
+function authShell(inner) {
+  return h('div', { class: 'auth-shell' },
+    h('div', { class: 'auth-head' },
+      h('h1', null, t('page.title')),
+      h('p', null, t('page.lead'))),
+    inner);
+}
+
+function renderSidebarNav() {
+  if (!sbTeamNav) return;
+  clear(sbTeamNav);
+  const isSup = Boolean(state.user && state.team.isSupervisor && state.team.myTeam);
+  const sbBtn = (active, iconPath, label, onclick) => h('button', {
+    type: 'button',
+    class: `sb-link${active ? ' active' : ''}`,
+    'aria-pressed': String(active),
+    onclick,
+  }, icon(iconPath), h('span', null, label));
+
+  if (!isSup) {
+    append(sbTeamNav, sbBtn(true, ICON.person, t('page.title'), () => {
+      root.scrollIntoView?.({ block: 'start' });
+    }));
+    return;
+  }
+
+  append(sbTeamNav,
+    h('div', { class: 'sb-section' }, t('team.workspaceNav')),
+    sbBtn(state.team.wsTab === 'dash', ICON.dash, t('team.navDash'), () => { state.team.wsTab = 'dash'; render(); }),
+    sbBtn(state.team.wsTab === 'seats', ICON.users, t('team.navSeats', { used: state.team.myTeam.seats_used, cap: state.team.myTeam.seat_limit }), () => { state.team.wsTab = 'seats'; render(); }),
+    sbBtn(state.team.wsTab === 'billing', ICON.crown, t('team.navBilling'), () => { state.team.wsTab = 'billing'; render(); }));
 }
 
 function signedIn() {
@@ -855,9 +896,10 @@ function signedIn() {
 function render() {
   if (box.hidden || menuFor !== !!state.user) buildMenu();
   paintAvatar();
+  renderSidebarNav();
   mainEl?.classList.toggle('wide-workspace', Boolean(state.user && state.team.isSupervisor));
   clear(root);
-  append(root, state.user ? signedIn() : (state.step === 'code' ? codeStep() : emailStep()));
+  append(root, state.user ? signedIn() : authShell(state.step === 'code' ? codeStep() : emailStep()));
   paintResend();
   const focus = state.user ? null : document.getElementById(state.step === 'code' ? 'f-code' : 'f-email');
   if (focus && !state.busy && document.activeElement === document.body) focus.focus({ preventScroll: true });
@@ -867,6 +909,8 @@ function render() {
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ICON = {
   person: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 4-6 8-6s8 2 8 6',
+  dash: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
   crown: 'M3 8l4 4 5-7 5 7 4-4-2 11H5z',
   help: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01',
   shield: 'M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z',
