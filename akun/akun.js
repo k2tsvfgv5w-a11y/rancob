@@ -1,8 +1,18 @@
-// Account page: passwordless sign-in / sign-up with an emailed code.
+// Account page: passwordless sign-in / sign-up with an emailed code,
+// interactive Pro & Team billing (Midtrans), Team seat management, and the
+// Supervisor Dashboard (visible strictly to active Team subscribers).
 // Text from users only goes through textContent/attributes (see ../app/js/dom.js).
 import { h, append, clear } from '../app/js/dom.js';
 import { createAuth, validEmail, validCode, cleanEmail, cleanCode, parseAuthHash } from './auth.js';
-import { createProClient, isProActive } from './pro.js';
+import {
+  createProClient,
+  isProActive,
+  TEAM_TIERS,
+  TEAM_ADDON_PRICE,
+  recommendTeamBundle,
+  priceTeamSelection,
+  summarizeSupervisorData,
+} from './pro.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { STRINGS } from './i18n.js';
 import { parseTheme, isDark, toggled, initialOf } from './theme.js';
@@ -10,6 +20,7 @@ import { parseTheme, isDark, toggled, initialOf } from './theme.js';
 const auth = createAuth({ url: SUPABASE_URL, key: SUPABASE_KEY });
 const proClient = createProClient({ url: SUPABASE_URL, key: SUPABASE_KEY });
 const root = document.getElementById('akun');
+const mainEl = document.getElementById('isi');
 const RESEND_SECONDS = 60;
 
 const safe = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
@@ -21,11 +32,46 @@ const session = {
 let lang = safe(() => localStorage.getItem('rancob.akun.lang')) || ((navigator.language || 'id').startsWith('en') ? 'en' : 'id');
 if (!STRINGS[lang]) lang = 'id';
 const t = (k, vars = {}) => (STRINGS[lang][k] ?? STRINGS.id[k] ?? k).replace(/\{(\w+)\}/g, (m, n) => (vars[n] ?? m));
+const fmtRp = (n) => (lang === 'en' ? 'Rp' + Math.round(n).toLocaleString('en-US') : 'Rp' + Math.round(n).toLocaleString('id-ID'));
 
 const state = {
   mode: 'in', step: 'email', email: '', msg: null, busy: false, cooldown: 0, agreed: false,
   user: session.load(), profile: null,
-  pro: { loading: false, proUntil: null, payingPlan: null, msg: null },
+  pro: {
+    loading: false,
+    proUntil: null,
+    payingPlan: null,
+    msg: null,
+    billingTab: 'indiv', // 'indiv' | 'team'
+    period: 'year',      // 'semester' | 'year'
+    people: 6,
+    teamTier: 'team_6',
+    extraSeats: 0,
+    teamNameInput: '',
+  },
+  team: {
+    loading: false,
+    isSupervisor: false,
+    myTeam: null,
+    members: [],
+    assignedTeam: null,
+    wsTab: 'dash', // 'dash' | 'seats' | 'billing'
+    msg: null,
+    busy: false,
+    renameInput: '',
+    assignName: '',
+    assignEmail: '',
+    assignRole: 'pic',
+  },
+  dash: {
+    loading: false,
+    enabled: false,
+    experiments: [],
+    members: [],
+    query: '',
+    filter: 'active', // 'active' | 'done' | 'archive' | 'all'
+    view: 'pic',      // 'pic' | 'compact'
+  },
 };
 let timer = null;
 
@@ -119,7 +165,13 @@ const fmtDate = (iso) => {
   if (!d || Number.isNaN(d.getTime())) return '-';
   return new Intl.DateTimeFormat(lang === 'id' ? 'id-ID' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(d);
 };
+const fmtShortDate = (iso) => {
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return '-';
+  return new Intl.DateTimeFormat(lang === 'id' ? 'id-ID' : 'en-US', { dateStyle: 'medium' }).format(d);
+};
 const methodLabel = (p) => (p === 'email' ? t('prof.methodEmail') : p === 'google' ? t('prof.methodGoogle') : p);
+const roleLabel = (r) => (r === 'supervisor' ? t('team.roleSupervisor') : r === 'viewer' ? t('team.roleViewer') : t('team.rolePic'));
 
 function profileRows() {
   const p = state.profile;
@@ -150,22 +202,61 @@ async function loadPro() {
   const synced = await proClient.syncOrders(state.user.token);
   if (synced.ok) {
     state.pro.proUntil = synced.proUntil;
-    state.pro.loading = false;
-    render();
-    return;
+  } else {
+    const r = await proClient.getEntitlement(state.user.token);
+    if (r.ok) state.pro.proUntil = r.proUntil;
   }
-  const r = await proClient.getEntitlement(state.user.token);
   state.pro.loading = false;
-  if (r.ok) state.pro.proUntil = r.proUntil;
+  await loadTeam();
+}
+
+async function loadTeam() {
+  if (!state.user) return;
+  state.team.loading = true;
+  render();
+  const r = await proClient.teamManage(state.user.token, 'status', {});
+  state.team.loading = false;
+  if (r.ok && r.data) {
+    state.team.isSupervisor = Boolean(r.data.is_team_supervisor);
+    state.team.myTeam = r.data.my_team ?? null;
+    state.team.members = Array.isArray(r.data.members) ? r.data.members : [];
+    state.team.assignedTeam = r.data.assigned_team ?? null;
+    if (r.data.effective_pro_until) state.pro.proUntil = r.data.effective_pro_until;
+    if (state.team.myTeam?.name && !state.team.renameInput) {
+      state.team.renameInput = state.team.myTeam.name;
+    }
+    if (state.team.isSupervisor) {
+      await loadSupervisorDashboard();
+      return;
+    }
+  }
+  state.dash.enabled = false;
+  state.dash.experiments = [];
   render();
 }
 
-async function payPlan(planId) {
+async function loadSupervisorDashboard() {
+  if (!state.user || !state.team.isSupervisor) return;
+  state.dash.loading = true;
+  render();
+  const r = await proClient.getSupervisorDashboard(state.user.token);
+  state.dash.loading = false;
+  if (r.ok && r.data?.enabled) {
+    state.dash.enabled = true;
+    state.dash.experiments = Array.isArray(r.data.experiments) ? r.data.experiments : [];
+    state.dash.members = Array.isArray(r.data.members) ? r.data.members : state.team.members;
+  } else {
+    state.dash.enabled = false;
+  }
+  render();
+}
+
+async function payPlan(planId, opts = null) {
   if (!state.user || state.pro.payingPlan) return;
   state.pro.payingPlan = planId;
   state.pro.msg = null;
   render();
-  const r = await proClient.startWebOrder(state.user.token, planId);
+  const r = await proClient.startWebOrder(state.user.token, planId, opts);
   state.pro.payingPlan = null;
   if (!r.ok) {
     if (r.error === 'badCode') {
@@ -178,20 +269,261 @@ async function payPlan(planId) {
   window.location.assign(r.redirectUrl);
 }
 
+async function handleTeamRename(e) {
+  e.preventDefault();
+  if (!state.user || state.team.busy) return;
+  const name = state.team.renameInput.trim();
+  if (!name) return;
+  state.team.busy = true; state.team.msg = null; render();
+  const r = await proClient.teamManage(state.user.token, 'rename', { name });
+  state.team.busy = false;
+  if (!r.ok) {
+    state.team.msg = { kind: 'error', key: r.error === 'network' ? 'err.network' : 'err.other' };
+    render();
+    return;
+  }
+  state.team.msg = { kind: 'info', key: 'team.renameSaved' };
+  await loadTeam();
+}
+
+async function handleTeamAssign(e) {
+  e.preventDefault();
+  if (!state.user || state.team.busy) return;
+  const email = cleanEmail(state.team.assignEmail);
+  if (!validEmail(email)) {
+    state.team.msg = { kind: 'error', key: 'team.errBadMember' };
+    render();
+    return;
+  }
+  state.team.busy = true; state.team.msg = null; render();
+  const r = await proClient.teamManage(state.user.token, 'assign', {
+    email,
+    display_name: state.team.assignName.trim(),
+    role: state.team.assignRole,
+  });
+  state.team.busy = false;
+  if (!r.ok) {
+    const key = r.error === 'seatLimit'
+      ? 'team.errSeatLimit'
+      : r.error === 'badMember'
+        ? 'team.errBadMember'
+        : r.error === 'network'
+          ? 'err.network'
+          : 'err.other';
+    state.team.msg = { kind: 'error', key };
+    render();
+    return;
+  }
+  state.team.assignName = '';
+  state.team.assignEmail = '';
+  state.team.msg = { kind: 'info', key: 'team.assignOk', vars: { email } };
+  await loadTeam();
+}
+
+async function handleTeamRevoke(memberId) {
+  if (!state.user || state.team.busy) return;
+  state.team.busy = true; state.team.msg = null; render();
+  const r = await proClient.teamManage(state.user.token, 'revoke', { member_id: memberId });
+  state.team.busy = false;
+  if (!r.ok) {
+    state.team.msg = { kind: 'error', key: r.error === 'network' ? 'err.network' : 'err.other' };
+    render();
+    return;
+  }
+  state.team.msg = { kind: 'info', key: 'team.revokeOk' };
+  await loadTeam();
+}
+
+async function handleRoleToggle(member) {
+  if (!state.user || state.team.busy) return;
+  const nextRole = member.role === 'pic' ? 'viewer' : 'pic';
+  state.team.busy = true; state.team.msg = null; render();
+  const r = await proClient.teamManage(state.user.token, 'set_role', { member_id: member.id, role: nextRole });
+  state.team.busy = false;
+  if (!r.ok) {
+    state.team.msg = { kind: 'error', key: r.error === 'network' ? 'err.network' : 'err.other' };
+    render();
+    return;
+  }
+  await loadTeam();
+}
+
 async function signOut() {
   const tok = state.user?.token;
-  state.user = null; state.profile = null; state.pro = { loading: false, proUntil: null, payingPlan: null, msg: null };
+  state.user = null;
+  state.profile = null;
+  state.pro.proUntil = null;
+  state.pro.payingPlan = null;
+  state.pro.msg = null;
+  state.team.isSupervisor = false;
+  state.team.myTeam = null;
+  state.team.members = [];
+  state.team.assignedTeam = null;
+  state.team.msg = null;
+  state.dash.enabled = false;
+  state.dash.experiments = [];
   session.save(null); state.step = 'email'; state.email = ''; render();
   if (tok) await auth.signOut(tok);
 }
 
+// ---- Billing Card (Individual Pro + Interactive Team Bundles) ----
+function teamBillingSection() {
+  const isYear = state.pro.period === 'year';
+  const periodShort = t(isYear ? 'team.periodYearShort' : 'team.periodSemShort');
+  const priced = priceTeamSelection(state.pro.teamTier, state.pro.extraSeats, state.pro.period);
+  const addonRate = isYear ? TEAM_ADDON_PRICE.year : TEAM_ADDON_PRICE.semester;
+
+  const slider = h('input', {
+    type: 'range',
+    class: 'team-range',
+    min: '3',
+    max: '20',
+    value: String(state.pro.people),
+    oninput: (e) => {
+      const n = Number(e.target.value);
+      state.pro.people = n;
+      const rec = recommendTeamBundle(n, state.pro.period);
+      state.pro.teamTier = rec.tier;
+      state.pro.extraSeats = rec.extraSeats;
+      render();
+    },
+  });
+
+  const tierLabelKey = (tier) => (tier === 'team_3' ? 'team.tier3' : tier === 'team_6' ? 'team.tier6' : 'team.tier12');
+  const tierCards = h('div', { class: 'team-grid' },
+    ...TEAM_TIERS.map((spec) => {
+      const p = priceTeamSelection(spec.tier, 0, state.pro.period);
+      const selected = state.pro.teamTier === spec.tier;
+      return h('button', {
+        type: 'button',
+        class: 'team-tier',
+        'aria-pressed': String(selected),
+        onclick: () => {
+          state.pro.teamTier = spec.tier;
+          state.pro.extraSeats = Math.max(0, state.pro.people - spec.seats);
+          if (state.pro.people < spec.seats) state.pro.extraSeats = 0;
+          render();
+        },
+      },
+      h('div', { class: 'plan-top' },
+        h('span', { class: 'plan-name' }, t(tierLabelKey(spec.tier))),
+        spec.popular ? h('span', { class: 'plan-tag' }, t('team.popular')) : null),
+      h('div', { class: 'team-tier-price' }, fmtRp(p.basePriceIdr)),
+      h('div', { class: 'team-tier-sub' }, t('team.tierSub', { seats: spec.seats, per: fmtRp(p.perSeatIdr) })),
+      h('div', { class: 'team-save-chip' }, t('team.savePct', { pct: p.savePct })));
+    }));
+
+  const nameInput = h('input', {
+    id: 'f-team-name',
+    type: 'text',
+    class: 'plain-input',
+    maxlength: '120',
+    placeholder: t('team.namePlaceholder'),
+    value: state.pro.teamNameInput,
+    oninput: (e) => { state.pro.teamNameInput = e.target.value; },
+  });
+
+  const addonRow = h('div', { class: 'addon-row' },
+    h('div', null,
+      h('strong', null, t('team.extraLabel')),
+      h('div', { class: 'small muted' }, t('team.extraRate', { price: fmtRp(addonRate), period: periodShort }))),
+    h('div', { class: 'stepper' },
+      h('button', {
+        type: 'button',
+        class: 'step-btn',
+        'aria-label': '-',
+        onclick: () => { state.pro.extraSeats = Math.max(0, state.pro.extraSeats - 1); render(); },
+      }, '−'),
+      h('span', { class: 'step-val' }, String(state.pro.extraSeats)),
+      h('button', {
+        type: 'button',
+        class: 'step-btn',
+        'aria-label': '+',
+        onclick: () => { state.pro.extraSeats = Math.min(30, state.pro.extraSeats + 1); render(); },
+      }, '+')));
+
+  const sumLine = (k, v, cls = '') => h('div', { class: `sum-line${cls ? ' ' + cls : ''}` },
+    h('span', { class: 'muted-k' }, k),
+    h('span', { class: `val${cls === 'retail' ? ' strike' : ''}` }, v));
+
+  const busy = Boolean(state.pro.payingPlan);
+  const summary = h('div', { class: 'sum-box' },
+    sumLine(t('team.sumSeats'), t('team.sumSeatsVal', { n: priced.totalSeats, pics: priced.totalSeats - 1 })),
+    sumLine(t('team.sumPerSeat'), t('team.sumPerSeatVal', { per: fmtRp(priced.perSeatIdr), period: periodShort, mo: fmtRp(priced.perSeatMonthIdr) })),
+    sumLine(t('team.sumRetail'), fmtRp(priced.retailIdr), 'retail'),
+    sumLine(t('team.sumSaved'), `${fmtRp(priced.savedIdr)} (${priced.savePct}%)`, 'saved'),
+    sumLine(t('team.sumTotal'), fmtRp(priced.totalIdr), 'total'),
+    h('button', {
+      type: 'button',
+      class: 'btn primary',
+      disabled: busy,
+      onclick: () => payPlan(priced.planId, {
+        extraSeats: priced.extraSeats,
+        teamName: state.pro.teamNameInput,
+      }),
+    }, busy ? t('pro.paying') : t('team.payBtn', { total: fmtRp(priced.totalIdr) })));
+
+  return h('div', { class: 'billing-controls' },
+    h('div', { class: 'team-calc' },
+      h('div', { class: 'team-calc-head' },
+        h('strong', null, t('team.calcTitle')),
+        h('span', { class: 'team-people-pill' }, t('team.calcPeople', { n: state.pro.people }))),
+      slider,
+      h('div', { class: 'team-ticks' },
+        h('span', null, '3'),
+        h('span', null, '6'),
+        h('span', null, '12'),
+        h('span', null, '20')),
+      h('p', { class: 'muted small' }, t('team.calcHint'))),
+    tierCards,
+    addonRow,
+    field('f-team-name', t('team.nameLabel'), nameInput),
+    summary);
+}
+
 function proCard() {
   const active = isProActive(state.pro.proUntil);
+  const teamActive = state.team.isSupervisor && state.team.myTeam;
   const statusText = state.pro.loading
     ? t('pro.statusLoading')
-    : active
-      ? t('pro.statusActive', { until: fmtDate(state.pro.proUntil) })
-      : t('pro.statusFree');
+    : teamActive
+      ? t('pro.statusTeamActive', {
+        used: state.team.myTeam.seats_used,
+        cap: state.team.myTeam.seat_limit,
+        until: fmtShortDate(state.team.myTeam.pro_until),
+      })
+      : active
+        ? t('pro.statusActive', { until: fmtDate(state.pro.proUntil) })
+        : t('pro.statusFree');
+
+  const modeSegs = h('div', { class: 'segs', role: 'group' },
+    h('button', {
+      type: 'button',
+      class: 'seg',
+      'aria-pressed': String(state.pro.billingTab === 'indiv'),
+      onclick: () => { state.pro.billingTab = 'indiv'; render(); },
+    }, t('pro.tabIndiv')),
+    h('button', {
+      type: 'button',
+      class: 'seg',
+      'aria-pressed': String(state.pro.billingTab === 'team'),
+      onclick: () => { state.pro.billingTab = 'team'; render(); },
+    }, t('pro.tabTeam')));
+
+  const periodSegs = h('div', { class: 'period-segs', role: 'group' },
+    h('button', {
+      type: 'button',
+      class: 'seg',
+      'aria-pressed': String(state.pro.period === 'semester'),
+      onclick: () => { state.pro.period = 'semester'; render(); },
+    }, t('pro.periodSemester')),
+    h('button', {
+      type: 'button',
+      class: 'seg',
+      'aria-pressed': String(state.pro.period === 'year'),
+      onclick: () => { state.pro.period = 'year'; render(); },
+    }, t('pro.periodYear')));
+
   const plan = (id, nameKey, priceKey, durKey, best) => {
     const busy = state.pro.payingPlan === id;
     return h('div', { class: `plan-card${best ? ' best' : ''}` },
@@ -207,41 +539,323 @@ function proCard() {
         onclick: () => payPlan(id),
       }, busy ? t('pro.paying') : t('pro.payBtn')));
   };
-  const plansGrid = h('div', { class: 'pro-grid' },
-    plan('pro_semester', 'pro.semesterName', 'pro.semesterPrice', 'pro.semesterDur', false),
-    plan('pro_year', 'pro.yearName', 'pro.yearPrice', 'pro.yearDur', true));
+
+  const indivBody = h('div', { class: 'billing-controls' },
+    h('p', { class: 'muted small' }, t('pro.indivNote')),
+    h('div', { class: 'pro-grid' },
+      plan('pro_semester', 'pro.semesterName', 'pro.semesterPrice', 'pro.semesterDur', false),
+      plan('pro_year', 'pro.yearName', 'pro.yearPrice', 'pro.yearDur', true)));
+
+  const plansBody = h('div', { class: 'billing-controls' },
+    modeSegs,
+    state.pro.billingTab === 'team' ? periodSegs : null,
+    state.pro.billingTab === 'team' ? teamBillingSection() : indivBody);
+
   return h('div', { class: 'card pro-card', id: 'pro' },
     h('div', { class: 'pro-head' },
       h('h2', null, t('pro.title')),
       h('span', { class: `pro-badge${active ? ' active' : ''}` }, statusText)),
     state.pro.msg ? h('p', { class: `msg ${state.pro.msg.kind}`, role: state.pro.msg.kind === 'error' ? 'alert' : 'status' }, t(state.pro.msg.key)) : null,
     h('p', { class: 'muted small' }, t(active ? 'pro.activeDesc' : 'pro.desc')),
-    active
-      ? h('details', { class: 'pro-extend' },
+    active && !teamActive
+      ? h('details', { class: 'pro-extend', open: state.pro.billingTab === 'team' },
         h('summary', null, t('pro.extend')),
-        plansGrid)
-      : plansGrid,
+        plansBody)
+      : plansBody,
     h('div', { class: 'row' },
       h('button', { type: 'button', class: 'btn ghost', disabled: state.pro.loading, onclick: loadPro }, t('pro.refresh'))));
 }
 
+// ---- Assigned Team Banner (for PIC members assigned by a Supervisor) ----
+function assignedTeamBanner() {
+  const at = state.team.assignedTeam;
+  if (!at || !at.active) return null;
+  return h('div', { class: 'assigned-card' },
+    h('h3', null, t('team.assignedTitle', { team: at.team_name })),
+    h('p', null, t('team.assignedBody', { role: roleLabel(at.role), until: fmtShortDate(at.pro_until) })));
+}
+
+// ---- Supervisor-ONLY: Seat Management Panel ----
+function seatManagerCard() {
+  const team = state.team.myTeam;
+  if (!team || !state.team.isSupervisor) return null;
+  const used = team.seats_used;
+  const cap = team.seat_limit;
+  const full = used >= cap;
+
+  const renameInput = h('input', {
+    id: 'f-rename-team',
+    type: 'text',
+    class: 'plain-input',
+    maxlength: '120',
+    value: state.team.renameInput,
+    oninput: (e) => { state.team.renameInput = e.target.value; },
+  });
+
+  const expCountByOwner = new Map();
+  for (const exp of state.dash.experiments) {
+    if (!exp.archived && exp.owner_id) {
+      expCountByOwner.set(exp.owner_id, (expCountByOwner.get(exp.owner_id) ?? 0) + 1);
+    }
+  }
+
+  const memberRows = h('div', { class: 'member-list' },
+    ...state.team.members.map((m) => {
+      const trialCount = m.user_id ? (expCountByOwner.get(m.user_id) ?? 0) : 0;
+      return h('div', { class: 'member-item' },
+        h('div', { class: 'member-meta' },
+          h('div', { class: 'member-top' },
+            h('span', { class: 'member-name' }, m.display_name || m.email),
+            h('span', { class: `chip${m.role === 'supervisor' ? ' ok' : ''}` }, roleLabel(m.role)),
+            h('span', { class: `chip ${m.status === 'active' ? 'ok' : 'warn'}` }, t(m.status === 'active' ? 'team.statusActive' : 'team.statusPending'))),
+          h('span', { class: 'member-mail' }, `${m.email}${trialCount > 0 ? ` · ${trialCount} percobaan aktif` : ''}`)),
+        m.is_owner
+          ? null
+          : h('div', { class: 'member-actions' },
+            h('button', {
+              type: 'button',
+              class: 'btn ghost sm',
+              disabled: state.team.busy,
+              onclick: () => handleRoleToggle(m),
+            }, m.role === 'pic' ? t('team.roleViewer') : t('team.rolePic')),
+            h('button', {
+              type: 'button',
+              class: 'btn danger-ghost',
+              disabled: state.team.busy,
+              onclick: () => handleTeamRevoke(m.id),
+            }, t('team.revokeBtn'))));
+    }));
+
+  const nameIn = h('input', {
+    id: 'f-pic-name',
+    type: 'text',
+    class: 'plain-input',
+    maxlength: '120',
+    placeholder: t('team.assignNamePh'),
+    value: state.team.assignName,
+    oninput: (e) => { state.team.assignName = e.target.value; },
+  });
+  const emailIn = h('input', {
+    id: 'f-pic-email',
+    type: 'email',
+    class: 'plain-input',
+    placeholder: t('team.assignEmailPh'),
+    value: state.team.assignEmail,
+    oninput: (e) => { state.team.assignEmail = e.target.value; },
+  });
+  const roleSel = h('select', {
+    id: 'f-pic-role',
+    class: 'plain-select',
+    onchange: (e) => { state.team.assignRole = e.target.value; },
+  },
+  h('option', { value: 'pic', selected: state.team.assignRole === 'pic' }, t('team.rolePic')),
+  h('option', { value: 'viewer', selected: state.team.assignRole === 'viewer' }, t('team.roleViewer')));
+
+  const assignSection = h('form', { class: 'assign-box', novalidate: true, onsubmit: handleTeamAssign },
+    h('h3', null, t('team.assignTitle')),
+    full
+      ? h('div', { class: 'msg error' },
+        t('team.fullNotice', { used, cap }))
+      : null,
+    h('div', { class: 'assign-grid' },
+      field('f-pic-name', t('team.assignName'), nameIn),
+      field('f-pic-email', t('team.assignEmail'), emailIn),
+      field('f-pic-role', t('team.assignRole'), roleSel)),
+    h('div', { class: 'row' },
+      h('button', {
+        type: 'submit',
+        class: 'btn primary',
+        disabled: state.team.busy || full,
+      }, state.team.busy ? t('team.assignBusy') : t('team.assignBtn')),
+      h('button', {
+        type: 'button',
+        class: 'btn ghost',
+        disabled: Boolean(state.pro.payingPlan),
+        onclick: () => payPlan('team_addon_year', { extraSeats: 1 }),
+      }, t('team.addonBtn', { price: fmtRp(TEAM_ADDON_PRICE.year) }))));
+
+  return h('div', { class: 'card' },
+    h('div', { class: 'seat-head' },
+      h('div', null,
+        h('h2', null, t('team.seatsTitle')),
+        h('p', { class: 'muted small' }, t('team.seatsDesc'))),
+      h('div', { class: 'seat-meter' },
+        h('progress', { class: 'spv-bar', value: String(used), max: String(cap) }),
+        h('strong', null, t('team.seatsUsage', { used, cap })))),
+    state.team.msg ? h('p', { class: `msg ${state.team.msg.kind}`, role: state.team.msg.kind === 'error' ? 'alert' : 'status' }, t(state.team.msg.key, state.team.msg.vars)) : null,
+    h('form', { class: 'rename-row', onsubmit: handleTeamRename },
+      renameInput,
+      h('button', { type: 'submit', class: 'btn ghost sm', disabled: state.team.busy }, t('team.renameBtn'))),
+    memberRows,
+    assignSection);
+}
+
+// ---- Supervisor-ONLY: Live Multi-PIC Experiment Dashboard ----
+function trialRowEl(exp) {
+  const pct = Math.max(0, Math.min(100, Number(exp.progress_pct ?? 0)));
+  const statusChip = pct >= 100
+    ? t('dash.doneLabel')
+    : exp.next_dap != null
+      ? t('dash.nextDap', { dap: exp.next_dap })
+      : null;
+
+  return h('div', { class: 'trial-row' },
+    h('div', null,
+      h('div', { class: 'trial-title' }, exp.title),
+      h('div', { class: 'trial-meta' },
+        exp.design ? h('span', { class: 'chip' }, exp.design.toUpperCase()) : null,
+        exp.crop ? h('span', { class: 'chip' }, exp.crop) : null,
+        exp.pic_name ? h('span', null, exp.pic_name) : null,
+        exp.location ? h('span', null, exp.location) : null,
+        h('span', null, t('dash.metaPlots', { plots: exp.plot_count ?? 0, treatments: exp.treatment_count ?? 0 })),
+        h('span', null, t('dash.updated', { time: fmtShortDate(exp.updated_at) })))),
+    h('div', { class: 'trial-prog' },
+      h('span', { class: 'trial-pct' }, `${pct}%`),
+      h('progress', { class: 'spv-bar', value: String(pct), max: '100' }),
+      statusChip ? h('span', { class: 'small muted' }, statusChip) : null));
+}
+
+function supervisorDashboardCard() {
+  if (!state.team.isSupervisor || !state.dash.enabled) return null;
+  const all = state.dash.experiments;
+  const sum = summarizeSupervisorData(all, state.dash.members);
+
+  const q = state.dash.query.trim().toLowerCase();
+  const filtered = all.filter((e) => {
+    const done = Number(e.progress_pct ?? 0) >= 100;
+    const matchFilter = state.dash.filter === 'all'
+      ? true
+      : state.dash.filter === 'archive'
+        ? Boolean(e.archived)
+        : state.dash.filter === 'done'
+          ? !e.archived && done
+          : !e.archived && !done;
+    if (!matchFilter) return false;
+    if (!q) return true;
+    const hay = `${e.title} ${e.pic_name} ${e.owner_email} ${e.crop} ${e.location} ${e.design}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  const kpi = (labelKey, value) => h('div', { class: 'kpi-card' },
+    h('span', { class: 'kpi-label' }, t(labelKey)),
+    h('span', { class: 'kpi-val' }, String(value)));
+
+  const searchIn = h('input', {
+    type: 'text',
+    class: 'plain-input dash-search',
+    placeholder: t('dash.searchPh'),
+    value: state.dash.query,
+    oninput: (e) => { state.dash.query = e.target.value; render(); },
+  });
+
+  const filterBtn = (key, labelKey) => h('button', {
+    type: 'button',
+    class: 'pill-btn',
+    'aria-pressed': String(state.dash.filter === key),
+    onclick: () => { state.dash.filter = key; render(); },
+  }, t(labelKey));
+
+  const viewBtn = (key, labelKey) => h('button', {
+    type: 'button',
+    class: 'pill-btn',
+    'aria-pressed': String(state.dash.view === key),
+    onclick: () => { state.dash.view = key; render(); },
+  }, t(labelKey));
+
+  let body;
+  if (all.length === 0) {
+    body = h('p', { class: 'muted' }, t('dash.empty'));
+  } else if (filtered.length === 0) {
+    body = h('p', { class: 'muted' }, t('dash.noMatch'));
+  } else if (state.dash.view === 'compact') {
+    body = h('div', { class: 'member-list' }, ...filtered.map(trialRowEl));
+  } else {
+    const grouped = summarizeSupervisorData(filtered, state.dash.members).groups
+      .filter((g) => g.experiments.length > 0 || (q === '' && state.dash.filter === 'active'));
+    body = h('div', null, ...grouped.map((g) =>
+      h('details', { class: 'pic-group', open: g.experiments.length > 0 },
+        h('summary', null,
+          h('span', null, `${g.label} (${roleLabel(g.role)})`),
+          h('span', { class: 'small muted' }, g.experiments.length > 0
+            ? t('dash.picSummary', { count: g.experiments.length, avg: g.avgProgress })
+            : t('dash.picNoTrials'))),
+        g.experiments.length > 0
+          ? h('div', { class: 'pic-group-body' }, ...g.experiments.map(trialRowEl))
+          : null)));
+  }
+
+  return h('div', { class: 'card' },
+    h('div', { class: 'pro-head' },
+      h('div', null,
+        h('h2', null, `${t('dash.title')} · ${state.team.myTeam?.name ?? ''}`),
+        h('p', { class: 'muted small' }, t('dash.sub'))),
+      h('button', {
+        type: 'button',
+        class: 'btn ghost sm',
+        disabled: state.dash.loading,
+        onclick: loadSupervisorDashboard,
+      }, t('pro.refresh'))),
+    h('div', { class: 'kpi-grid' },
+      kpi('dash.kpiActive', sum.activeCount),
+      kpi('dash.kpiPics', sum.activePics),
+      kpi('dash.kpiAvg', `${sum.avgProgress}%`),
+      kpi('dash.kpiReady', sum.completedCount)),
+    h('div', { class: 'dash-toolbar' },
+      searchIn,
+      h('div', { class: 'dash-pills' },
+        filterBtn('active', 'dash.filterActive'),
+        filterBtn('done', 'dash.filterDone'),
+        filterBtn('archive', 'dash.filterArchive'),
+        filterBtn('all', 'dash.filterAll')),
+      h('div', { class: 'dash-pills' },
+        viewBtn('pic', 'dash.viewByPic'),
+        viewBtn('compact', 'dash.viewCompact'))),
+    body);
+}
+
+function profileCard() {
+  return h('div', { class: 'card' },
+    h('h2', null, t('prof.title')),
+    h('p', { class: 'who-line' }, t('in.as', { email: state.user.email })),
+    profileRows(),
+    h('p', { class: 'muted' }, t('in.body')),
+    h('div', { class: 'actions' },
+      h('a', { class: 'btn primary', href: '../app/' }, t('in.app')),
+      h('button', { type: 'button', class: 'btn ghost', onclick: signOut }, t('btn.signout'))),
+    h('p', { class: 'small' }, h('a', { href: '../hapus-data.html' }, t('in.delete'))));
+}
+
 function signedIn() {
-  return h('div', null,
-    h('div', { class: 'card' },
-      h('h2', null, t('prof.title')),
-      h('p', { class: 'who-line' }, t('in.as', { email: state.user.email })),
-      profileRows(),
-      h('p', { class: 'muted' }, t('in.body')),
-      h('div', { class: 'actions' },
-        h('a', { class: 'btn primary', href: '../app/' }, t('in.app')),
-        h('button', { type: 'button', class: 'btn ghost', onclick: signOut }, t('btn.signout'))),
-      h('p', { class: 'small' }, h('a', { href: '../hapus-data.html' }, t('in.delete')))),
-    proCard());
+  const isSup = state.team.isSupervisor && state.team.myTeam;
+  if (!isSup) {
+    return h('div', null, profileCard(), assignedTeamBanner(), proCard());
+  }
+
+  const wsTab = (id, label) => h('button', {
+    type: 'button',
+    class: 'ws-tab',
+    'aria-pressed': String(state.team.wsTab === id),
+    onclick: () => { state.team.wsTab = id; render(); },
+  }, label);
+
+  const nav = h('div', { class: 'ws-tabs', role: 'group', 'aria-label': t('team.workspaceNav') },
+    wsTab('dash', t('team.navDash')),
+    wsTab('seats', t('team.navSeats', { used: state.team.myTeam.seats_used, cap: state.team.myTeam.seat_limit })),
+    wsTab('billing', t('team.navBilling')));
+
+  const content = state.team.wsTab === 'dash'
+    ? supervisorDashboardCard()
+    : state.team.wsTab === 'seats'
+      ? seatManagerCard()
+      : h('div', null, profileCard(), proCard());
+
+  return h('div', null, nav, content);
 }
 
 function render() {
   if (box.hidden || menuFor !== !!state.user) buildMenu();
   paintAvatar();
+  mainEl?.classList.toggle('wide-workspace', Boolean(state.user && state.team.isSupervisor));
   clear(root);
   append(root, state.user ? signedIn() : (state.step === 'code' ? codeStep() : emailStep()));
   paintResend();
@@ -276,8 +890,8 @@ let themeMode = parseTheme(safe(() => localStorage.getItem('rancob.akun.theme'))
 const systemDark = () => !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
 
 function applyTheme() {
-  const root = document.documentElement;
-  if (themeMode) root.setAttribute('data-theme', themeMode); else root.removeAttribute('data-theme');
+  const rootEl = document.documentElement;
+  if (themeMode) rootEl.setAttribute('data-theme', themeMode); else rootEl.removeAttribute('data-theme');
 }
 function paintSwitch() {
   if (!darkSwitch) return;
@@ -323,22 +937,21 @@ function focusForm() {
 
 function buildMenu() {
   clear(box);
-  const signedIn = !!state.user;
-  menuFor = signedIn;
+  const isSigned = !!state.user;
+  menuFor = isSigned;
   const close = () => openMenu(false);
-  const head = signedIn
+  const head = isSigned
     ? h('div', { class: 'am-head' }, avatarEl(),
       h('div', { class: 'am-who' }, h('div', { class: 'am-name' }, t('menu.accountName')), h('div', { class: 'am-mail' }, state.user.email)))
     : h('div', { class: 'am-head col' },
       h('div', { class: 'am-head' }, avatarEl(),
         h('div', { class: 'am-who' }, h('div', { class: 'am-name' }, t('menu.outTitle')), h('div', { class: 'am-mail' }, t('menu.outBody')))),
       h('button', { type: 'button', class: 'btn primary', onclick: () => { close(); focusForm(); } }, t('menu.signIn')));
-  // Informational only: Pro is bought inside the Android app (store rules), so no purchase link here.
   const pro = h('a', { class: 'am-pro', href: '../paket.html' },
     h('span', { class: 'am-crown' }, icon(ICON.crown)),
     h('span', { class: 'am-label' }, h('span', { class: 'am-pt' }, t('menu.proTitle')), h('span', { class: 'am-ps' }, t('menu.proSub'))),
     h('span', { class: 'am-chip' }, 'PRO'));
-  const mine = signedIn
+  const mine = isSigned
     ? h('div', { class: 'am-group' },
       row('button', { type: 'button', onclick: () => { close(); root.scrollIntoView?.({ block: 'start' }); root.focus(); } }, ICON.person, t('menu.profile')))
     : null;
@@ -350,8 +963,8 @@ function buildMenu() {
     h('div', { class: 'am-item static' }, icon(ICON.moon), h('span', { class: 'am-label' }, t('menu.dark')), darkSwitch));
   paintSwitch();
   append(box, head, h('hr', { class: 'am-sep' }), pro, mine, links, dark,
-    signedIn ? h('button', { type: 'button', class: 'am-out', onclick: () => { close(); signOut(); } }, icon(ICON.out), t('btn.signout')) : null,
-    signedIn ? h('a', { class: 'am-del', href: '../hapus-data.html' }, t('menu.delete')) : null);
+    isSigned ? h('button', { type: 'button', class: 'am-out', onclick: () => { close(); signOut(); } }, icon(ICON.out), t('btn.signout')) : null,
+    isSigned ? h('a', { class: 'am-del', href: '../hapus-data.html' }, t('menu.delete')) : null);
 }
 
 btn.addEventListener('click', () => openMenu(box.hidden));
@@ -382,8 +995,6 @@ document.getElementById('lang').addEventListener('click', () => {
 
 applyStatic();
 
-// Arriving from the button in the email: Supabase has verified the address and sent us back here
-// with the session (or an error) in the URL hash. Use it, then remove it from the address bar.
 async function init() {
   const params = new URLSearchParams(location.search);
   if (params.get('payment') === 'finish') {
