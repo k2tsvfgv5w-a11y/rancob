@@ -1,7 +1,7 @@
 {
   "catatan": "Dibuat oleh tools/sync-paket.mjs. Jangan diedit manual.",
   "sumber": {
-    "aplikasi": "1ee3068"
+    "aplikasi": "c0ed0d8"
   },
   "gratis": {
     "percobaanAktif": 1
@@ -16,7 +16,7 @@
     "ujiCobaPekan": 2,
     "tenggangOfflineHari": 14,
     "tenggangKolaboratorHari": 90,
-    "maksAnggotaPerPercobaan": 20
+    "maksAnggotaPerPercobaan": 5
   },
   "teks": {
     "id": {
@@ -25,7 +25,7 @@
       "proSubtitle": "Untuk peneliti dengan banyak percobaan dan tim lapangan.",
       "proRowActive": "Percobaan aktif",
       "proRowCore": "Analisis, jadwal, kegiatan, foto, ekspor",
-      "proRowSync": "Sinkron multi-device · segera",
+      "proRowSync": "Sinkron cloud (percobaan)",
       "proRowCollab": "Kolaborator · segera",
       "unlimited": "Tak terbatas",
       "perSemester": "Per semester",
@@ -46,7 +46,7 @@
       "proSubtitle": "For researchers running several trials and field teams.",
       "proRowActive": "Active experiments",
       "proRowCore": "Analysis, schedules, activities, photos, export",
-      "proRowSync": "Multi-device sync · soon",
+      "proRowSync": "Cloud sync (experiments)",
       "proRowCollab": "Collaborators · soon",
       "unlimited": "Unlimited",
       "perSemester": "Per semester",

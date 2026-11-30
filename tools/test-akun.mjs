@@ -10,7 +10,14 @@ const site = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { createAuth, classify, validEmail, validCode, cleanCode, cleanEmail, parseAuthHash } = await import(join(site, 'akun/auth.js'));
 const { STRINGS } = await import(join(site, 'akun/i18n.js'));
 const { parseTheme, isDark, toggled, initialOf } = await import(join(site, 'akun/theme.js'));
-const { createProClient, isProActive, isTrustedMidtransUrl } = await import(join(site, 'akun/pro.js'));
+const {
+  createProClient,
+  isProActive,
+  isTrustedMidtransUrl,
+  recommendTeamBundle,
+  priceTeamSelection,
+  summarizeSupervisorData,
+} = await import(join(site, 'akun/pro.js'));
 
 const reply = (status, body) => async () => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 const spy = (impl) => { const calls = []; const f = async (u, o) => { calls.push({ u, o, body: JSON.parse(o.body) }); return impl(u, o); }; f.calls = calls; return f; };
@@ -203,4 +210,76 @@ test('pro client reads entitlement and validates trusted Midtrans redirect URLs'
   const syncClient = createProClient({ url: 'https://x.supabase.co/', key: 'sb_publishable_test', fetch: syncSpy });
   assert.deepEqual(await syncClient.syncOrders('tok'), { ok: true, completed: 1, proUntil: '2027-11-27T00:00:00Z' });
   assert.deepEqual(syncSpy.calls[0].body, { action: 'sync' });
+});
+
+test('team bundle calculator, checkout options, seat RPC, and supervisor dashboard gating', async () => {
+  // Minimum team = 3 seats (Tim 3)
+  const t3 = recommendTeamBundle(3, 'year');
+  assert.equal(t3.planId, 'team_3_year');
+  assert.equal(t3.totalSeats, 3);
+  assert.equal(t3.totalIdr, 349000);
+  assert.equal(t3.savedIdr, 149000 * 3 - 349000);
+
+  // 6 seats = Tim 6 (1 Supervisor + 5 PIC)
+  const t6 = recommendTeamBundle(6, 'year');
+  assert.equal(t6.planId, 'team_6_year');
+  assert.equal(t6.totalSeats, 6);
+  assert.equal(t6.totalIdr, 599000);
+  assert.equal(t6.savePct, 33);
+
+  // 14 seats = Tim 12 + 2 extra seats
+  const t14 = recommendTeamBundle(14, 'year');
+  assert.equal(t14.planId, 'team_12_year');
+  assert.equal(t14.extraSeats, 2);
+  assert.equal(t14.totalSeats, 14);
+  assert.equal(t14.totalIdr, 999000 + 2 * 89000);
+
+  // Semester pricing
+  const t6Sem = priceTeamSelection('team_6', 1, 'semester');
+  assert.equal(t6Sem.planId, 'team_6_semester');
+  assert.equal(t6Sem.totalIdr, 369000 + 55000);
+
+  // Team checkout payload passes extra_seats & team_name cleanly
+  const f = spy(reply(200, { order_id: 'RANCOB-T1', redirect_url: 'https://app.sandbox.midtrans.com/snap/v4/redirection/t1', sandbox: true }));
+  const client = createProClient({ url: 'https://x.supabase.co/', key: 'sb_publishable_test', fetch: f });
+  const order = await client.startWebOrder('tok', 'team_6_year', { extraSeats: 2, teamName: 'Lab Padi' });
+  assert.equal(order.ok, true);
+  assert.deepEqual(f.calls[0].body, { plan_id: 'team_6_year', extra_seats: 2, team_name: 'Lab Padi' });
+
+  // Team manage RPC error mapping (seat limit)
+  const fullClient = createProClient({
+    url: 'https://x.supabase.co/',
+    key: 'sb_publishable_test',
+    fetch: reply(400, { message: 'Team seat limit reached' }),
+  });
+  assert.deepEqual(await fullClient.teamManage('tok', 'assign', { email: 'a@b.id' }), { ok: false, error: 'seatLimit' });
+
+  // Supervisor dashboard strictly gated when not subscribed
+  const gateClient = createProClient({
+    url: 'https://x.supabase.co/',
+    key: 'sb_publishable_test',
+    fetch: reply(200, { enabled: false }),
+  });
+  assert.deepEqual(await gateClient.getSupervisorDashboard('tok'), { ok: true, data: { enabled: false } });
+
+  // Supervisor summary groups multi-PIC trials accurately
+  const sum = summarizeSupervisorData(
+    [
+      { id: '1', owner_id: 'u2', owner_email: 'rina@lab.id', pic_name: 'Rina', progress_pct: 80, archived: false },
+      { id: '2', owner_id: 'u2', owner_email: 'rina@lab.id', pic_name: 'Rina', progress_pct: 100, archived: false },
+      { id: '3', owner_id: 'u3', owner_email: 'budi@lab.id', pic_name: 'Budi', progress_pct: 60, archived: false },
+      { id: '4', owner_id: 'u3', owner_email: 'budi@lab.id', pic_name: 'Budi', progress_pct: 100, archived: true },
+    ],
+    [
+      { user_id: 'u1', email: 'spv@lab.id', display_name: 'Supervisor', role: 'supervisor', status: 'active' },
+      { user_id: 'u2', email: 'rina@lab.id', display_name: 'Rina', role: 'pic', status: 'active' },
+      { user_id: 'u3', email: 'budi@lab.id', display_name: 'Budi', role: 'pic', status: 'active' },
+    ],
+  );
+  assert.equal(sum.activeCount, 3);
+  assert.equal(sum.completedCount, 1);
+  assert.equal(sum.archivedCount, 1);
+  assert.equal(sum.avgProgress, 80);
+  assert.equal(sum.activePics, 3);
+  assert.equal(sum.groups.find((g) => g.email === 'rina@lab.id').activeCount, 2);
 });

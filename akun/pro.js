@@ -1,11 +1,179 @@
-// Web Pro status & Midtrans checkout client (no DOM, tested in Node with fake fetch).
-// Talks only to Supabase REST (`rancob_entitlements`) and the `create-web-checkout`
-// Edge Function; never embeds payment provider secrets.
+// Web Pro & Team billing, seat management, and Supervisor Dashboard client
+// (no DOM, tested in Node with fake fetch).
+// Talks only to Supabase REST/RPC and the `create-web-checkout` Edge Function;
+// never embeds payment provider secrets.
 
 export const PRO_PLANS = [
-  { id: 'pro_semester', priceIdr: 89000, months: 6 },
-  { id: 'pro_year', priceIdr: 149000, months: 12, best: true },
+  { id: 'pro_semester', priceIdr: 89000, months: 6, seats: 1 },
+  { id: 'pro_year', priceIdr: 149000, months: 12, seats: 1, best: true },
 ];
+
+export const TEAM_ADDON_PRICE = {
+  semester: 55000,
+  year: 89000,
+};
+
+export const TEAM_TIERS = [
+  {
+    tier: 'team_3',
+    seats: 3,
+    semesterId: 'team_3_semester',
+    yearId: 'team_3_year',
+    semesterIdr: 219000,
+    yearIdr: 349000,
+  },
+  {
+    tier: 'team_6',
+    seats: 6,
+    popular: true,
+    semesterId: 'team_6_semester',
+    yearId: 'team_6_year',
+    semesterIdr: 369000,
+    yearIdr: 599000,
+  },
+  {
+    tier: 'team_12',
+    seats: 12,
+    semesterId: 'team_12_semester',
+    yearId: 'team_12_year',
+    semesterIdr: 599000,
+    yearIdr: 999000,
+  },
+];
+
+export const ALL_PLAN_IDS = new Set([
+  'pro_semester',
+  'pro_year',
+  'team_3_semester',
+  'team_3_year',
+  'team_6_semester',
+  'team_6_year',
+  'team_12_semester',
+  'team_12_year',
+  'team_addon_semester',
+  'team_addon_year',
+]);
+
+/** Recommends the best-value team bundle for `people` (min 3) and `period`. */
+export function recommendTeamBundle(people, period = 'year') {
+  const n = Math.max(3, Math.min(50, Math.round(Number(people) || 3)));
+  const isYear = period === 'year';
+  const indivPrice = isYear ? 149000 : 89000;
+  const addonRate = isYear ? TEAM_ADDON_PRICE.year : TEAM_ADDON_PRICE.semester;
+
+  let chosen = TEAM_TIERS[0];
+  let extraSeats = 0;
+  if (n <= 3) {
+    chosen = TEAM_TIERS[0];
+  } else if (n <= 6) {
+    chosen = TEAM_TIERS[1];
+  } else if (n <= 12) {
+    chosen = TEAM_TIERS[2];
+  } else {
+    chosen = TEAM_TIERS[2];
+    extraSeats = n - 12;
+  }
+
+  return priceTeamSelection(chosen.tier, extraSeats, period, indivPrice, addonRate);
+}
+
+/** Calculates pricing & savings vs Pro Individual for any tier + extraSeats. */
+export function priceTeamSelection(
+  tier,
+  extraSeats = 0,
+  period = 'year',
+  indivPriceOverride = null,
+  addonRateOverride = null,
+) {
+  const spec = TEAM_TIERS.find((x) => x.tier === tier) ?? TEAM_TIERS[1];
+  const isYear = period === 'year';
+  const months = isYear ? 12 : 6;
+  const extra = Math.max(0, Math.min(30, Math.round(Number(extraSeats) || 0)));
+  const indivPrice = indivPriceOverride ?? (isYear ? 149000 : 89000);
+  const addonRate = addonRateOverride ?? (isYear ? TEAM_ADDON_PRICE.year : TEAM_ADDON_PRICE.semester);
+  const basePrice = isYear ? spec.yearIdr : spec.semesterIdr;
+  const totalSeats = spec.seats + extra;
+  const totalIdr = basePrice + extra * addonRate;
+  const retailIdr = indivPrice * totalSeats;
+  const savedIdr = Math.max(0, retailIdr - totalIdr);
+  const savePct = retailIdr > 0 ? Math.round((savedIdr / retailIdr) * 100) : 0;
+  const perSeatIdr = Math.round(totalIdr / totalSeats);
+  const perSeatMonthIdr = Math.round(perSeatIdr / months);
+
+  return {
+    tier: spec.tier,
+    planId: isYear ? spec.yearId : spec.semesterId,
+    period: isYear ? 'year' : 'semester',
+    months,
+    baseSeats: spec.seats,
+    extraSeats: extra,
+    totalSeats,
+    basePriceIdr: basePrice,
+    addonRateIdr: addonRate,
+    totalIdr,
+    retailIdr,
+    savedIdr,
+    savePct,
+    perSeatIdr,
+    perSeatMonthIdr,
+  };
+}
+
+/** Summarizes & groups experiments by PIC for the Supervisor Dashboard. */
+export function summarizeSupervisorData(experiments = [], members = []) {
+  const active = experiments.filter((e) => !e.archived);
+  const completed = active.filter((e) => Number(e.progress_pct ?? 0) >= 100);
+  const avgProgress = active.length
+    ? Math.round(active.reduce((sum, e) => sum + Number(e.progress_pct ?? 0), 0) / active.length)
+    : 0;
+
+  const groupMap = new Map();
+  for (const m of members) {
+    const key = m.user_id || m.email;
+    groupMap.set(key, {
+      key,
+      label: m.display_name?.trim() || m.email,
+      email: m.email,
+      role: m.role,
+      status: m.status,
+      experiments: [],
+    });
+  }
+
+  for (const exp of experiments) {
+    const key = exp.owner_id || exp.owner_email || exp.pic_name || 'unknown';
+    if (!groupMap.has(key)) {
+      groupMap.set(key, {
+        key,
+        label: exp.pic_name || exp.owner_display_name || exp.owner_email || '-',
+        email: exp.owner_email || '',
+        role: exp.owner_role || 'pic',
+        status: 'active',
+        experiments: [],
+      });
+    }
+    groupMap.get(key).experiments.push(exp);
+  }
+
+  const groups = [...groupMap.values()].map((g) => {
+    const gActive = g.experiments.filter((e) => !e.archived);
+    const gAvg = gActive.length
+      ? Math.round(gActive.reduce((s, e) => s + Number(e.progress_pct ?? 0), 0) / gActive.length)
+      : 0;
+    return { ...g, activeCount: gActive.length, avgProgress: gAvg };
+  });
+
+  const activePics = members.filter((m) => m.status === 'active').length;
+
+  return {
+    activeCount: active.length,
+    completedCount: completed.length,
+    archivedCount: experiments.length - active.length,
+    avgProgress,
+    activePics,
+    groups,
+  };
+}
 
 const TRUSTED_REDIRECT = /^https:\/\/app(?:\.sandbox)?\.midtrans\.com\//;
 
@@ -32,7 +200,7 @@ export function createProClient({ url, key, fetch: f = globalThis.fetch }) {
     async getEntitlement(token) {
       let res;
       try {
-        res = await f(`${origin}/rest/v1/rancob_entitlements?select=pro_until,web_pro_until&limit=1`, {
+        res = await f(`${origin}/rest/v1/rancob_entitlements?select=pro_until,web_pro_until,team_pro_until&limit=1`, {
           method: 'GET',
           headers: headers(token),
         });
@@ -72,23 +240,32 @@ export function createProClient({ url, key, fetch: f = globalThis.fetch }) {
     },
 
     /** Starts a Midtrans Snap session (QRIS / e-wallet / VA) for planId. */
-    async startWebOrder(token, planId) {
-      if (!PRO_PLANS.some((p) => p.id === planId)) {
+    async startWebOrder(token, planId, opts = null) {
+      if (!ALL_PLAN_IDS.has(planId)) {
         return { ok: false, error: 'badInput' };
+      }
+      const body = { plan_id: planId };
+      if (opts && typeof opts === 'object') {
+        if (Number.isInteger(opts.extraSeats) && opts.extraSeats > 0) {
+          body.extra_seats = opts.extraSeats;
+        }
+        if (typeof opts.teamName === 'string' && opts.teamName.trim()) {
+          body.team_name = opts.teamName.trim().slice(0, 120);
+        }
       }
       let res;
       try {
         res = await f(`${origin}/functions/v1/create-web-checkout`, {
           method: 'POST',
           headers: headers(token),
-          body: JSON.stringify({ plan_id: planId }),
+          body: JSON.stringify(body),
         });
       } catch {
         return { ok: false, error: 'network' };
       }
       const data = await res.json().catch(() => ({}));
       if (res.status === 401 || res.status === 403) return { ok: false, error: 'badCode' };
-      if (!res.ok) return { ok: false, error: res.status >= 500 ? 'server' : 'other' };
+      if (!res.ok) return { ok: false, error: res.status >= 500 ? 'server' : String(data?.error || 'other') };
       if (!isTrustedMidtransUrl(data?.redirect_url)) return { ok: false, error: 'other' };
       return {
         ok: true,
@@ -96,6 +273,48 @@ export function createProClient({ url, key, fetch: f = globalThis.fetch }) {
         redirectUrl: data.redirect_url,
         sandbox: Boolean(data.sandbox),
       };
+    },
+
+    /** Calls public.rancob_team_manage RPC (status, rename, assign, revoke, set_role). */
+    async teamManage(token, action, payload = {}) {
+      let res;
+      try {
+        res = await f(`${origin}/rest/v1/rpc/rancob_team_manage`, {
+          method: 'POST',
+          headers: headers(token),
+          body: JSON.stringify({ p_action: action, p_payload: payload }),
+        });
+      } catch {
+        return { ok: false, error: 'network' };
+      }
+      const data = await res.json().catch(() => null);
+      if (res.status === 401 || res.status === 403) return { ok: false, error: 'badCode' };
+      if (!res.ok || !data) {
+        const msg = String(data?.message || '');
+        if (/seat limit/i.test(msg)) return { ok: false, error: 'seatLimit' };
+        if (/invalid team member/i.test(msg)) return { ok: false, error: 'badMember' };
+        if (/active team plan/i.test(msg)) return { ok: false, error: 'noTeam' };
+        return { ok: false, error: res.status >= 500 ? 'server' : 'other' };
+      }
+      return { ok: true, data };
+    },
+
+    /** Calls public.rancob_supervisor_dashboard RPC (strictly active Team supervisors). */
+    async getSupervisorDashboard(token) {
+      let res;
+      try {
+        res = await f(`${origin}/rest/v1/rpc/rancob_supervisor_dashboard`, {
+          method: 'POST',
+          headers: headers(token),
+          body: JSON.stringify({}),
+        });
+      } catch {
+        return { ok: false, error: 'network' };
+      }
+      const data = await res.json().catch(() => null);
+      if (res.status === 401 || res.status === 403) return { ok: false, error: 'badCode' };
+      if (!res.ok || !data) return { ok: false, error: 'server' };
+      return { ok: true, data };
     },
   };
 }
