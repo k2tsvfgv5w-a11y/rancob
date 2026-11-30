@@ -40,7 +40,15 @@ lanjutan (lingkup analisis tetap sampai uji lanjut).
 
 ## Tahapan
 
-### W1: Pengubah format (tanpa jaringan)
+### W1: Pengubah format (tanpa jaringan) — selesai 30 November 2026
+`app/js/cloud-format.js` (`fromDocument`, `toDocument`, `encodeDocument`, `parseDocument`).
+Uji: `tools/test-cloud-format.mjs` (dokumen asli Android dibuka lalu disimpan ulang identik
+sampai ke byte) dan, di repo aplikasi, `test/web_document_test.dart` (dokumen buatan web lolos
+`ResearchDocumentCodec.validate`, bisa dimuat, dan ditangkap ulang identik). Berkas uji web dibuat
+ulang dengan `node tools/cloud-fixtures.mjs <repo aplikasi>/test/fixtures`.
+Batas yang diketahui: parameter yang diukur di HST tertentu dan saat panen sekaligus ditulis
+dengan jadwal `days`; sesi panennya tetap tertaut lewat `session_parameters`.
+
 - Fungsi murni `toDocument(webExperiment, baseDocument?)` dan `fromDocument(document)`
   di `app/js/cloud-format.js`, atau di Dart `core/` bila lebih aman untuk tipe data.
 - ID memakai `uid()` 32 heks yang sudah ada (cocok dengan aturan `^[0-9a-f]{32}$`).
