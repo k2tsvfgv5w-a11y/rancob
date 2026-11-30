@@ -13,7 +13,7 @@ import {
   priceTeamSelection,
   summarizeSupervisorData,
 } from './pro.js';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY, TEAM_SALES_ENABLED } from './config.js';
 import { STRINGS } from './i18n.js';
 import { parseTheme, isDark, toggled, initialOf } from './theme.js';
 
@@ -498,7 +498,8 @@ function proCard() {
         ? t('pro.statusActive', { until: fmtDate(state.pro.proUntil) })
         : t('pro.statusFree');
 
-  const modeSegs = h('div', { class: 'segs', role: 'group' },
+  const showTeam = TEAM_SALES_ENABLED && state.pro.billingTab === 'team';
+  const modeSegs = !TEAM_SALES_ENABLED ? null : h('div', { class: 'segs', role: 'group' },
     h('button', {
       type: 'button',
       class: 'seg',
@@ -550,8 +551,8 @@ function proCard() {
 
   const plansBody = h('div', { class: 'billing-controls' },
     modeSegs,
-    state.pro.billingTab === 'team' ? periodSegs : null,
-    state.pro.billingTab === 'team' ? teamBillingSection() : indivBody);
+    showTeam ? periodSegs : null,
+    showTeam ? teamBillingSection() : indivBody);
 
   return h('div', { class: 'card pro-card', id: 'pro' },
     h('div', { class: 'pro-head' },
@@ -560,7 +561,7 @@ function proCard() {
     state.pro.msg ? h('p', { class: `msg ${state.pro.msg.kind}`, role: state.pro.msg.kind === 'error' ? 'alert' : 'status' }, t(state.pro.msg.key)) : null,
     h('p', { class: 'muted small' }, t(active ? 'pro.activeDesc' : 'pro.desc')),
     active && !teamActive
-      ? h('details', { class: 'pro-extend', open: state.pro.billingTab === 'team' },
+      ? h('details', { class: 'pro-extend', open: showTeam },
         h('summary', null, t('pro.extend')),
         plansBody)
       : plansBody,
