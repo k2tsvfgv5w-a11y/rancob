@@ -141,6 +141,8 @@ export function createViews(ctx) {
     }, t(labelKey));
 
     const searchInput = h('input', {
+      id: 'home-search',
+      name: 'home-search',
       type: 'text',
       class: 'dash-search',
       placeholder: t('home.searchPh'),
@@ -165,7 +167,6 @@ export function createViews(ctx) {
               ctx.go(`#/e/${e.id}/analysis`);
             } }, t('home.example')),
           h('button', { class: 'btn ghost sm', type: 'button', onclick: () => fileInput.click() }, t('home.import')),
-          h('a', { class: 'btn primary sm', href: '#/baru' }, t('home.new')),
           fileInput)),
 
       store.persistent ? null : h('div', { class: 'card note', role: 'alert' }, t('home.noStorage')),
