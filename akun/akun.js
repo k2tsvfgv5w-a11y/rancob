@@ -44,6 +44,7 @@ const state = {
     proUntil: null,
     payingPlan: null,
     msg: null,
+    needsReviewOrders: [],
     billingTab: 'indiv', // 'indiv' | 'team'
     period: 'year',      // 'semester' | 'year'
     people: 6,
@@ -206,6 +207,7 @@ async function loadPro() {
   const synced = await proClient.syncOrders(state.user.token);
   if (synced.ok) {
     state.pro.proUntil = synced.proUntil;
+    state.pro.needsReviewOrders = synced.needsReviewOrders ?? [];
   } else {
     const r = await proClient.getEntitlement(state.user.token);
     if (r.ok) state.pro.proUntil = r.proUntil;
@@ -384,6 +386,7 @@ async function signOut() {
   state.pro.proUntil = null;
   state.pro.payingPlan = null;
   state.pro.msg = null;
+  state.pro.needsReviewOrders = [];
   state.team.isSupervisor = false;
   state.team.myTeam = null;
   state.team.members = [];
@@ -588,6 +591,11 @@ function proCard() {
     h('div', { class: 'pro-head' },
       h('h2', null, t('pro.title')),
       h('span', { class: `pro-badge${active ? ' active' : ''}` }, statusText)),
+    ...state.pro.needsReviewOrders.map((o) =>
+      h('p', { class: 'msg error', role: 'alert' }, t('pro.needsReview', {
+        orderId: o.order_id,
+        amount: fmtRp(Number(o.amount_idr ?? 0)),
+      }))),
     state.pro.msg ? h('p', { class: `msg ${state.pro.msg.kind}`, role: state.pro.msg.kind === 'error' ? 'alert' : 'status' }, t(state.pro.msg.key)) : null,
     h('p', { class: 'muted small' }, t(active ? 'pro.activeDesc' : 'pro.desc')),
     active && !teamActive
@@ -746,7 +754,8 @@ function seatManagerCard() {
           disabled: Boolean(state.pro.payingPlan),
           onclick: () => payPlan('team_addon_year', { extraSeats: 1 }),
         }, t('team.addonBtn', { price: fmtRp(prorateAddonSeatIdr(team.pro_until)) }))
-        : null));
+        : null),
+    TEAM_SALES_ENABLED ? h('p', { class: 'muted small' }, t('team.addonNote')) : null);
 
   return h('div', { class: 'seats-split' },
     h('div', { class: 'card' },

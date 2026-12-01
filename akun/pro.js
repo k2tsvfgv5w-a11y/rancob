@@ -248,6 +248,7 @@ export function createProClient({ url, key, fetch: f = globalThis.fetch }) {
         ok: true,
         completed: Number(data.completed ?? 0),
         proUntil: typeof data.pro_until === 'string' ? data.pro_until : null,
+        needsReviewOrders: Array.isArray(data.needs_review_orders) ? data.needs_review_orders : [],
       };
     },
 
