@@ -35,6 +35,7 @@ const fmtRp = (n) => (lang === 'en' ? 'Rp' + Math.round(n).toLocaleString('en-US
 
 const state = {
   mode: 'in', step: 'email', email: '', msg: null, busy: false, cooldown: 0, agreed: false,
+  ephemeral: safe(() => sessionStorage.getItem('rancob.akun.ephemeral') === '1', false),
   user: session.get(), profile: null,
   pro: {
     loading: false,
@@ -123,6 +124,15 @@ async function sendCode(email) {
 function emailStep() {
   const input = h('input', { id: 'f-email', type: 'email', inputmode: 'email', autocomplete: 'email', autocapitalize: 'none', spellcheck: 'false', required: true, value: state.email, 'aria-invalid': state.msg?.key === 'err.email' ? 'true' : null });
   const agree = h('input', { id: 'f-terms', type: 'checkbox', checked: state.agreed, onchange: (e) => { state.agreed = e.target.checked; } });
+  const ephem = h('input', {
+    id: 'f-ephemeral',
+    type: 'checkbox',
+    checked: state.ephemeral,
+    onchange: (e) => {
+      state.ephemeral = e.target.checked;
+      safe(() => (state.ephemeral ? sessionStorage.setItem('rancob.akun.ephemeral', '1') : sessionStorage.removeItem('rancob.akun.ephemeral')));
+    },
+  });
   return h('form', { class: 'card form', novalidate: true, onsubmit: (e) => {
     e.preventDefault();
     const email = cleanEmail(input.value);
@@ -133,6 +143,7 @@ function emailStep() {
   } },
   tabs(),
   field('f-email', t('field.email'), input),
+  h('label', { class: 'check', for: 'f-ephemeral' }, ephem, h('span', null, t('field.ephemeral'))),
   state.mode === 'up' ? h('label', { class: 'check', for: 'f-terms' }, agree, h('span', null, termsLabel())) : null,
   msgEl(),
   h('button', { type: 'submit', class: 'btn primary', disabled: state.busy }, state.busy ? t('btn.sending') : t('btn.send')));
@@ -148,7 +159,8 @@ function codeStep() {
     state.busy = false;
     if (!r.ok) { setMsg('error', `err.${r.error}`); render(); return; }
     clearInterval(timer);
-    state.user = session.save(r.session); state.profile = null;
+    state.user = session.save(r.session, { ephemeral: state.ephemeral }); state.profile = null;
+    safe(() => sessionStorage.removeItem('rancob.akun.ephemeral'));
     state.step = 'email'; setMsg(); render(); loadProfile();
   } },
   msgEl(),
@@ -858,7 +870,8 @@ function profileCard() {
       avatarEl(),
       h('div', null,
         h('h1', null, t('prof.title')),
-        h('p', null, t('in.as', { email: state.user.email })))),
+        h('p', null, t('in.as', { email: state.user.email })),
+        h('p', { class: 'muted small' }, t(state.user.ephemeral ? 'in.ephemeralActive' : 'in.sharedHint')))),
     h('div', { class: 'row' },
       h('a', { class: 'btn primary sm', href: '../app/' }, t('in.app')),
       h('button', { type: 'button', class: 'btn ghost sm', onclick: signOut }, t('btn.signout'))),
@@ -1087,7 +1100,10 @@ async function init() {
   if (fromLink) history.replaceState(null, '', location.pathname + location.search);
   if (fromLink?.token) {
     const r = await auth.getUser(fromLink.token);
-    if (r.ok) { state.user = session.save({ ...fromLink, email: r.user.email }); }
+    if (r.ok) {
+      state.user = session.save({ ...fromLink, email: r.user.email }, { ephemeral: state.ephemeral });
+      safe(() => sessionStorage.removeItem('rancob.akun.ephemeral'));
+    }
     else setMsg('error', r.error === 'network' ? 'err.network' : 'err.link');
   } else if (fromLink?.error) {
     setMsg('error', fromLink.error === 'link' ? 'err.link' : 'err.other');

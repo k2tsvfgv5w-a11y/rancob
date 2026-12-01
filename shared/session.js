@@ -1,10 +1,12 @@
 // Shared cross-tab Supabase Auth session store for /akun/ and /app/.
-// Stores access_token, refresh_token, expires_at, and email in localStorage,
-// refreshes expiring tokens via POST /auth/v1/token?grant_type=refresh_token,
-// and propagates sign-in / sign-out across open tabs via the `storage` event.
-// Pure ES module (no DOM globals required) so it runs in Node unit tests.
+// Stores access_token, refresh_token, expires_at, and email in localStorage by
+// default, or in per-tab sessionStorage when `ephemeral: true` ("Don't remember
+// me on this device" for shared/lab computers). Refreshes expiring tokens via
+// POST /auth/v1/token?grant_type=refresh_token and propagates sign-in/sign-out
+// across open tabs via the `storage` event.
 
 export const SESSION_KEY = 'rancob.session.v1';
+export const TAB_SESSION_KEY = 'rancob.session.tab.v1';
 export const LEGACY_SESSION_KEY = 'rancob.akun.session';
 export const REFRESH_MARGIN_SECONDS = 60;
 
@@ -35,8 +37,8 @@ export function jwtExpSeconds(token) {
   }
 }
 
-/** Normalizes raw auth payloads into `{ access_token, refresh_token, expires_at, email, token }`. */
-export function normalizeSession(raw, nowMs = Date.now()) {
+/** Normalizes raw auth payloads into `{ access_token, refresh_token, expires_at, email, token, ephemeral }`. */
+export function normalizeSession(raw, nowMs = Date.now(), ephemeralOverride = null) {
   if (!raw || typeof raw !== 'object') return null;
   const accessToken = typeof raw.access_token === 'string' && raw.access_token.trim()
     ? raw.access_token.trim()
@@ -61,6 +63,7 @@ export function normalizeSession(raw, nowMs = Date.now()) {
   }
 
   const email = typeof raw.email === 'string' ? raw.email.trim().toLowerCase() : '';
+  const ephemeral = ephemeralOverride !== null ? Boolean(ephemeralOverride) : Boolean(raw.ephemeral);
 
   return {
     access_token: accessToken,
@@ -68,6 +71,7 @@ export function normalizeSession(raw, nowMs = Date.now()) {
     expires_at: expiresAt,
     email,
     token: accessToken,
+    ephemeral,
   };
 }
 
@@ -94,7 +98,8 @@ function sameSession(a, b) {
     a.access_token === b.access_token &&
     a.refresh_token === b.refresh_token &&
     a.expires_at === b.expires_at &&
-    a.email === b.email
+    a.email === b.email &&
+    Boolean(a.ephemeral) === Boolean(b.ephemeral)
   );
 }
 
@@ -103,6 +108,7 @@ export function createSessionStore({
   key,
   storage = safeStorage(() => globalThis.localStorage),
   legacyStorage = safeStorage(() => globalThis.sessionStorage),
+  tabStorage = legacyStorage,
   target = typeof globalThis.window !== 'undefined' ? globalThis.window : null,
   fetch: f = globalThis.fetch,
   now = () => Date.now(),
@@ -117,29 +123,47 @@ export function createSessionStore({
   }
 
   function readStorage() {
-    if (!storage) return memSession;
-    try {
-      const raw = storage.getItem(SESSION_KEY);
-      if (raw) {
-        const parsed = normalizeSession(JSON.parse(raw), now());
-        if (parsed) {
-          memSession = parsed;
-          return parsed;
+    // 1. Check ephemeral per-tab sessionStorage first ("Don't remember me")
+    if (tabStorage) {
+      try {
+        const tabRaw = tabStorage.getItem(TAB_SESSION_KEY);
+        if (tabRaw) {
+          const parsed = normalizeSession(JSON.parse(tabRaw), now(), true);
+          if (parsed) {
+            memSession = parsed;
+            return parsed;
+          }
         }
+      } catch { /* ignore */ }
+    }
+
+    // 2. Check persistent cross-tab localStorage
+    if (storage) {
+      try {
+        const raw = storage.getItem(SESSION_KEY);
+        if (raw) {
+          const parsed = normalizeSession(JSON.parse(raw), now(), false);
+          if (parsed) {
+            memSession = parsed;
+            return parsed;
+          }
+        }
+      } catch {
+        return memSession;
       }
-    } catch {
+    } else if (!tabStorage) {
       return memSession;
     }
 
-    // One-time migration from legacy per-tab sessionStorage if present
+    // 3. One-time migration from legacy per-tab sessionStorage if present
     try {
       const legacyRaw = legacyStorage?.getItem?.(LEGACY_SESSION_KEY);
       if (legacyRaw) {
         dropLegacy();
-        const migrated = normalizeSession(JSON.parse(legacyRaw), now());
+        const migrated = normalizeSession(JSON.parse(legacyRaw), now(), false);
         if (migrated) {
           memSession = migrated;
-          try { storage.setItem(SESSION_KEY, serializeSession(migrated)); } catch { /* ignore */ }
+          try { storage?.setItem?.(SESSION_KEY, serializeSession(migrated)); } catch { /* ignore */ }
           return migrated;
         }
       }
@@ -165,23 +189,31 @@ export function createSessionStore({
     const prev = memSession ?? readStorage();
     memSession = null;
     try { storage?.removeItem?.(SESSION_KEY); } catch { /* ignore */ }
+    try { tabStorage?.removeItem?.(TAB_SESSION_KEY); } catch { /* ignore */ }
     dropLegacy();
     if (prev !== null) notify(null);
   }
 
-  function save(raw) {
+  function save(raw, opts = {}) {
     if (!raw) {
       clear();
       return null;
     }
     const prev = memSession ?? readStorage();
-    const next = normalizeSession(raw, now());
+    const ephemeral = opts.ephemeral !== undefined ? Boolean(opts.ephemeral) : Boolean(raw.ephemeral);
+    const next = normalizeSession(raw, now(), ephemeral);
     if (!next) {
       clear();
       return null;
     }
     memSession = next;
-    try { storage?.setItem?.(SESSION_KEY, serializeSession(next)); } catch { /* ignore */ }
+    if (ephemeral) {
+      try { tabStorage?.setItem?.(TAB_SESSION_KEY, serializeSession(next)); } catch { /* ignore */ }
+      try { storage?.removeItem?.(SESSION_KEY); } catch { /* ignore */ }
+    } else {
+      try { storage?.setItem?.(SESSION_KEY, serializeSession(next)); } catch { /* ignore */ }
+      try { tabStorage?.removeItem?.(TAB_SESSION_KEY); } catch { /* ignore */ }
+    }
     dropLegacy();
     if (!sameSession(prev, next)) notify(next);
     return next;
@@ -214,7 +246,6 @@ export function createSessionStore({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (res.status === 400 || res.status === 401 || res.status === 403) {
-          // Re-check storage in case another tab rotated the refresh token right before us
           const concurrent = readStorage();
           if (
             concurrent &&
@@ -240,7 +271,7 @@ export function createSessionStore({
         expires_at: data.expires_at,
         expires_in: data.expires_in,
         email: data.user?.email || latest.email,
-      });
+      }, { ephemeral: latest.ephemeral });
       return { ok: true, session: refreshed };
     })();
 
@@ -290,7 +321,6 @@ export function createSessionStore({
     target.addEventListener('storage', onStorageEvent);
   }
 
-  // Eagerly read once so legacy migration runs on boot
   readStorage();
 
   return {

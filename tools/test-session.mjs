@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 const site = join(dirname(fileURLToPath(import.meta.url)), '..');
 const {
   SESSION_KEY,
+  TAB_SESSION_KEY,
   LEGACY_SESSION_KEY,
   createSessionStore,
   isExpiringSoon,
@@ -131,6 +132,7 @@ test('sign-in on /akun/ is immediately recognized in /app/ and across open tabs'
     expires_at: 1_796_133_600,
     email: 'rina@kampus.ac.id',
     token: 'jwt-1',
+    ephemeral: false,
   });
 
   // Opening a brand-new /app/ tab later also reads the persisted session
@@ -323,9 +325,68 @@ test('legacy sessionStorage rancob.akun.session migrates once and extracts JWT e
     expires_at: 1_850_000_000,
     email: 'budi@lab.id',
     token: jwt,
+    ephemeral: false,
   });
   assert.equal(tab.legacyStorage.getItem(LEGACY_SESSION_KEY), null);
   assert.ok(env.shared.get(SESSION_KEY));
+});
+
+test('ephemeral ("Jangan ingat saya") mode uses sessionStorage only and never writes localStorage', async () => {
+  const env = makeBrowserEnv();
+  const labTab = env.createTab();
+  const otherTab = env.createTab();
+  let clockMs = 1_796_130_000_000;
+
+  const refreshFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      access_token: 'jwt-ephem-2',
+      refresh_token: 'ref-ephem-2',
+      expires_in: 3600,
+      user: { email: 'lab@kampus.ac.id' },
+    }),
+  });
+
+  const labStore = createSessionStore({
+    url: 'https://wxfvupvzxiudmmeyjxqw.supabase.co',
+    key: 'sb_publishable_test',
+    storage: labTab.storage,
+    legacyStorage: labTab.legacyStorage,
+    target: labTab.target,
+    fetch: refreshFetch,
+    now: () => clockMs,
+  });
+
+  const otherStore = createSessionStore({
+    url: 'https://wxfvupvzxiudmmeyjxqw.supabase.co',
+    key: 'sb_publishable_test',
+    storage: otherTab.storage,
+    legacyStorage: otherTab.legacyStorage,
+    target: otherTab.target,
+    now: () => clockMs,
+  });
+
+  labStore.save({
+    access_token: 'jwt-ephem-1',
+    refresh_token: 'ref-ephem-1',
+    expires_at: 1_796_133_600,
+    email: 'lab@kampus.ac.id',
+  }, { ephemeral: true });
+
+  // Stored in sessionStorage for this tab (so /akun/ -> /app/ in same tab works), NOT in localStorage
+  assert.equal(env.shared.has(SESSION_KEY), false);
+  assert.ok(labTab.legacyStorage.getItem(TAB_SESSION_KEY));
+  assert.equal(labStore.get()?.ephemeral, true);
+  assert.equal(otherStore.get(), null);
+
+  // Refreshing an expiring ephemeral session stays in sessionStorage without leaking to localStorage
+  clockMs = (1_796_133_600 - 10) * 1000;
+  const refreshed = await labStore.ensureValid();
+  assert.equal(refreshed.ok, true);
+  assert.equal(refreshed.session.access_token, 'jwt-ephem-2');
+  assert.equal(refreshed.session.ephemeral, true);
+  assert.equal(env.shared.has(SESSION_KEY), false);
 });
 
 test('/app/ CSP allows connect-src strictly to Supabase and both /app/ and /akun/ share session.js', () => {
@@ -343,5 +404,5 @@ test('/app/ CSP allows connect-src strictly to Supabase and both /app/ and /akun
   const appMainJs = readFileSync(join(site, 'app/js/main.js'), 'utf8');
   assert.match(akunJs, /shared\/session\.js/);
   assert.match(appMainJs, /shared\/session\.js/);
-  assert.doesNotMatch(akunJs, /sessionStorage/);
+  assert.doesNotMatch(akunJs, /rancob\.akun\.session/);
 });
