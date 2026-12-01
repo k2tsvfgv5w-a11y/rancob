@@ -67,14 +67,16 @@ dengan jadwal `days`; sesi panennya tetap tertaut lewat `session_parameters`.
   ke akun") ditahan untuk tayang bersamaan dengan W3.
 - Uji: `tools/test-session.mjs` ditambahkan ke `npm test`.
 
-### W3: Simpan, buka, perbarui
-- Tombol "Simpan ke akun" per percobaan, daftar "Di akun Anda", dan "Buka di browser ini".
-- Simpan memakai revisi yang terakhir dibaca. Jika revisi berubah: tawarkan
-  "Pakai versi cloud" atau "Timpa dengan versi ini" (yang kedua hanya pemilik/editor).
+### W3: Simpan, buka, perbarui — selesai 1 Desember 2026
+- `app/js/cloud-sync.js`: klien sinkronisasi dokumen memakai `rancob_documents` (REST) dan
+  `rancob_write_document` (RPC) dengan revisi optimistis serta pelestarian `baseText` agar tabel
+  khusus Android (foto, jurnal, catatan) tetap utuh saat disimpan ulang dari web.
+- Tombol "Simpan ke akun" / "Perbarui ke akun" per percobaan, daftar "Di akun Anda", dan "Buka di browser ini".
+- Konflik revisi menawarkan "Pakai versi cloud" atau "Timpa dengan versi ini" (hanya pemilik/editor).
 - Galat `PT402` ditampilkan sebagai "Paket Gratis menyinkronkan 1 percobaan" dengan tautan ke Pro.
-- Hapus dari cloud hanya untuk pemilik, dengan konfirmasi.
-- Syarat keluar: percobaan dibuat di web, disimpan, dibuka di browser lain, diubah, disimpan
-  lagi tanpa kehilangan data; dicoba dengan akun Gratis dan Pro.
+- Hapus dari akun hanya untuk pemilik, dengan konfirmasi, tanpa menghapus salinan lokal browser.
+- Teks privasi, beranda, dan FAQ diperbarui: data tersimpan di browser Anda, kecuali percobaan yang Anda simpan ke akun.
+- Uji: `tools/test-cloud-sync.mjs` ditambahkan ke `npm test`.
 
 ### W4: Pro bermakna di web
 - Pro: percobaan aktif tak terbatas di web (batas lokal 1 percobaan dilepas bila akun Pro).

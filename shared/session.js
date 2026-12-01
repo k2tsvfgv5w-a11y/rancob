@@ -19,8 +19,7 @@ function safeStorage(getFn) {
   }
 }
 
-/** Extracts `exp` (Unix seconds) from a standard 3-part JWT payload if present. */
-export function jwtExpSeconds(token) {
+function decodeJwtPayload(token) {
   if (typeof token !== 'string') return null;
   const parts = token.split('.');
   if (parts.length !== 3 || !parts[1]) return null;
@@ -31,10 +30,22 @@ export function jwtExpSeconds(token) {
       ? globalThis.atob(pad)
       : Buffer.from(pad, 'base64').toString('utf8');
     const payload = JSON.parse(json);
-    return Number.isFinite(payload?.exp) && payload.exp > 0 ? Math.floor(payload.exp) : null;
+    return payload && typeof payload === 'object' ? payload : null;
   } catch {
     return null;
   }
+}
+
+/** Extracts `exp` (Unix seconds) from a standard 3-part JWT payload if present. */
+export function jwtExpSeconds(token) {
+  const payload = decodeJwtPayload(token);
+  return Number.isFinite(payload?.exp) && payload.exp > 0 ? Math.floor(payload.exp) : null;
+}
+
+/** Extracts `sub` (user UUID) from a standard 3-part JWT payload if present. */
+export function jwtSub(token) {
+  const payload = decodeJwtPayload(token);
+  return typeof payload?.sub === 'string' && payload.sub ? payload.sub : null;
 }
 
 /** Normalizes raw auth payloads into `{ access_token, refresh_token, expires_at, email, token, ephemeral }`. */

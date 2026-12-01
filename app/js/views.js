@@ -56,6 +56,265 @@ export function createViews(ctx) {
     return plot.t % 8;
   }
 
+  // ------------------------------------------------------------------ cloud (W3)
+
+  let cloudBusyId = null;
+  let freeLimitExpId = null;
+
+  const cloudRoleText = (role) => (
+    role === 'owner' ? t('cloud.roleOwner') : role === 'editor' ? t('cloud.roleEditor') : t('cloud.roleViewer')
+  );
+
+  async function doSaveToCloud(e, { overwrite = false } = {}) {
+    if (!ctx.cloud || cloudBusyId) return;
+    cloudBusyId = e.id;
+    if (freeLimitExpId === e.id) freeLimitExpId = null;
+    ctx.rerender();
+    const fn = overwrite ? ctx.cloud.overwriteWithLocal : ctx.cloud.saveExperiment;
+    const r = await fn(e, { onIdsAssigned: () => store.save() });
+    cloudBusyId = null;
+    if (r.ok) {
+      ctx.say(t('cloud.savedOk', { rev: r.meta.revision }));
+      ctx.refreshCloudList?.();
+      return;
+    }
+    if (r.error === 'conflict') {
+      ctx.rerender();
+      return;
+    }
+    if (r.error === 'freeLimit') {
+      freeLimitExpId = e.id;
+      ctx.rerender();
+      return;
+    }
+    const errKey = r.error === 'readOnly'
+      ? 'cloud.errReadOnly'
+      : r.error === 'auth'
+        ? 'cloud.errAuth'
+        : r.error === 'network'
+          ? 'cloud.errNetwork'
+          : 'cloud.errServer';
+    ctx.say(t(errKey), true);
+    ctx.rerender();
+  }
+
+  function doAcceptCloudVersion(expId) {
+    if (!ctx.cloud) return;
+    const r = ctx.cloud.acceptCloudVersion(expId);
+    if (!r.ok) {
+      ctx.say(t('cloud.errServer'), true);
+      ctx.rerender();
+      return;
+    }
+    if (r.deletedOnServer) {
+      ctx.say(t('cloud.deletedRemote'));
+      ctx.refreshCloudList?.();
+      return;
+    }
+    const existing = store.find(expId);
+    if (!r.experiment.archived && (!existing || existing.archived) && !M.canActivate(core, store.state)) {
+      r.experiment.archived = true;
+    }
+    store.upsert(r.experiment);
+    ctx.say(t('cloud.loadedRev', { rev: r.meta.revision }));
+    ctx.refreshCloudList?.();
+  }
+
+  async function doOpenFromCloud(id, { navigate = true } = {}) {
+    if (!ctx.cloud || cloudBusyId) return;
+    cloudBusyId = id;
+    ctx.rerender();
+    const r = await ctx.cloud.openDocument(id);
+    cloudBusyId = null;
+    if (!r.ok) {
+      const errKey = r.error === 'auth'
+        ? 'cloud.errAuth'
+        : r.error === 'network'
+          ? 'cloud.errNetwork'
+          : 'cloud.errServer';
+      ctx.say(t(errKey), true);
+      ctx.rerender();
+      return;
+    }
+    const existing = store.find(id);
+    let archivedOnOpen = false;
+    if (!r.experiment.archived && (!existing || existing.archived) && !M.canActivate(core, store.state)) {
+      r.experiment.archived = true;
+      archivedOnOpen = true;
+    }
+    store.upsert(r.experiment);
+    ctx.say(archivedOnOpen ? t('cloud.openedArchived') : t('cloud.loadedRev', { rev: r.meta.revision }));
+    if (navigate) ctx.go(`#/e/${id}/layout`);
+    else ctx.rerender();
+  }
+
+  async function doDeleteFromCloud(id, knownRevision = null) {
+    if (!ctx.cloud || cloudBusyId) return;
+    if (!confirm(t('cloud.deleteConfirm'))) return;
+    cloudBusyId = id;
+    ctx.rerender();
+    const r = await ctx.cloud.deleteFromCloud(id, knownRevision);
+    cloudBusyId = null;
+    if (r.ok) {
+      if (freeLimitExpId === id) freeLimitExpId = null;
+      ctx.say(t('cloud.deletedOk'));
+      ctx.refreshCloudList?.();
+      return;
+    }
+    const errKey = r.error === 'readOnly'
+      ? 'cloud.errReadOnly'
+      : r.error === 'network'
+        ? 'cloud.errNetwork'
+        : 'cloud.errServer';
+    ctx.say(t(errKey), true);
+    ctx.rerender();
+  }
+
+  function pt402NoticeEl(expId) {
+    if (freeLimitExpId !== expId) return null;
+    return h('div', { class: 'pt402-box', role: 'alert' },
+      h('strong', {}, t('cloud.freeLimitTitle')),
+      h('span', {}, t('cloud.freeLimitBody'), ' ',
+        h('a', { href: '../akun/#pro' }, t('cloud.freeLimitCta'))));
+  }
+
+  function conflictNoticeEl(e) {
+    const conflict = ctx.cloud?.getConflict(e.id);
+    if (!conflict) return null;
+    const canOverwrite = (conflict.role === 'owner' || conflict.role === 'editor')
+      && (!conflict.serverDeleted || conflict.role === 'owner');
+    const busy = cloudBusyId === e.id;
+    return h('div', { class: 'cloud-conflict', role: 'alert' },
+      h('strong', {}, t(conflict.serverDeleted ? 'cloud.conflictDeleted' : 'cloud.conflictTitle', { rev: conflict.serverRevision })),
+      h('span', { class: 'muted small' }, t('cloud.conflictBody')),
+      h('div', { class: 'row-actions' },
+        h('button', {
+          type: 'button',
+          class: 'btn primary small-btn',
+          disabled: busy,
+          onclick: () => doAcceptCloudVersion(e.id),
+        }, t('cloud.useCloud')),
+        canOverwrite
+          ? h('button', {
+            type: 'button',
+            class: 'btn ghost small-btn',
+            disabled: busy,
+            onclick: () => doSaveToCloud(e, { overwrite: true }),
+          }, t('cloud.overwriteLocal'))
+          : null));
+  }
+
+  function cloudBar(e) {
+    if (!ctx.cloud || e.isSample) return null;
+    const acct = ctx.user?.();
+    if (!acct) {
+      return h('div', { class: 'cloud-bar' },
+        h('div', { class: 'cloud-bar-info' },
+          h('span', { class: 'muted' }, t('cloud.signInHint'))),
+        h('div', { class: 'cloud-bar-actions' },
+          h('a', { class: 'btn ghost small-btn', href: '../akun/' }, t('cloud.signInBtn'))));
+    }
+    const meta = ctx.cloud.getMeta(e.id);
+    const busy = cloudBusyId === e.id;
+    const isViewer = meta?.role === 'viewer';
+    const dirty = meta ? ctx.cloud.hasLocalChanges(e) : true;
+    const statusLabel = !meta
+      ? t('cloud.statusUnsaved')
+      : isViewer
+        ? t('cloud.statusReadOnly', { rev: meta.revision })
+        : dirty
+          ? t('cloud.statusModified', { rev: meta.revision })
+          : t('cloud.statusSynced', { rev: meta.revision });
+
+    return h('div', {},
+      h('div', { class: 'cloud-bar' },
+        h('div', { class: 'cloud-bar-info' },
+          tag(meta ? cloudRoleText(meta.role) : t('cloud.localBadge'), 'soft'),
+          h('span', {}, statusLabel)),
+        h('div', { class: 'cloud-bar-actions' },
+          meta
+            ? h('button', {
+              type: 'button',
+              class: 'btn ghost small-btn',
+              disabled: busy,
+              onclick: () => doOpenFromCloud(e.id, { navigate: false }),
+            }, t('cloud.reloadBtn'))
+            : null,
+          isViewer
+            ? null
+            : h('button', {
+              type: 'button',
+              class: 'btn primary small-btn',
+              disabled: busy,
+              onclick: () => doSaveToCloud(e),
+            }, busy ? t('cloud.saving') : t(meta ? 'cloud.updateBtn' : 'cloud.saveBtn')))),
+      pt402NoticeEl(e.id),
+      conflictNoticeEl(e));
+  }
+
+  function cloudAccountSection() {
+    const acct = ctx.user?.();
+    if (!acct || !ctx.cloudList) return null;
+    const f = fmt();
+    const list = ctx.cloudList;
+
+    return h('section', { class: 'cloud-section', 'aria-labelledby': 'h-cloud-list' },
+      h('div', { class: 'cloud-head' },
+        h('h2', { id: 'h-cloud-list' }, t('cloud.listTitle')),
+        h('button', {
+          type: 'button',
+          class: 'btn ghost sm',
+          disabled: list.loading,
+          onclick: () => ctx.refreshCloudList?.(),
+        }, list.loading ? t('cloud.loading') : t('cloud.refresh'))),
+      list.error
+        ? h('div', { class: 'card note small', role: 'alert' }, t(list.error === 'network' ? 'cloud.errNetwork' : 'cloud.errServer'))
+        : list.loading && !list.loaded
+          ? h('p', { class: 'muted small' }, t('cloud.loading'))
+          : list.items.length === 0
+            ? h('div', { class: 'empty-panel' }, h('p', { class: 'muted' }, t('cloud.listEmpty')))
+            : h('div', { class: 'cloud-list' }, list.items.map((item) => {
+              const localExp = store.find(item.id);
+              const localMeta = ctx.cloud.getMeta(item.id);
+              const hasRemoteUpdate = Boolean(localExp && item.revision > (localMeta?.revision ?? 0));
+              const busy = cloudBusyId === item.id;
+              return h('div', { class: 'cloud-row' },
+                h('div', { class: 'cloud-row-main' },
+                  h('div', { class: 'cloud-row-title' }, item.title),
+                  h('div', { class: 'cloud-row-sub' },
+                    tag(cloudRoleText(item.role), 'soft'),
+                    h('span', {}, t('cloud.revShort', { rev: item.revision })),
+                    item.updatedAt ? h('span', {}, `· ${f.date(item.updatedAt)}`) : null,
+                    localExp
+                      ? tag(t(hasRemoteUpdate ? 'cloud.remoteNewerBadge' : 'cloud.inBrowserBadge'), hasRemoteUpdate ? 'accent' : 'soft')
+                      : null)),
+                h('div', { class: 'row-actions' },
+                  !localExp
+                    ? h('button', {
+                      type: 'button',
+                      class: 'btn primary small-btn',
+                      disabled: busy,
+                      onclick: () => doOpenFromCloud(item.id, { navigate: true }),
+                    }, busy ? t('cloud.opening') : t('cloud.openHere'))
+                    : hasRemoteUpdate
+                      ? h('button', {
+                        type: 'button',
+                        class: 'btn primary small-btn',
+                        disabled: busy,
+                        onclick: () => doOpenFromCloud(item.id, { navigate: true }),
+                      }, busy ? t('cloud.opening') : t('cloud.pullLatest'))
+                      : h('a', { class: 'btn ghost small-btn', href: `#/e/${item.id}/layout` }, t('cloud.openLocal')),
+                  item.role === 'owner'
+                    ? h('button', {
+                      type: 'button',
+                      class: 'btn ghost danger-btn small-btn',
+                      disabled: busy,
+                      onclick: () => doDeleteFromCloud(item.id, item.revision),
+                    }, t('cloud.deleteBtn'))
+                    : null));
+            })));
+  }
+
   // ------------------------------------------------------------------ home
 
   let homeQuery = '';
@@ -66,6 +325,7 @@ export function createViews(ctx) {
     const limit = ctx.info.freeActiveLimit;
     const active = M.activeCount(store.state);
     const example = experiments.find((e) => e.isSample);
+    const acct = ctx.user?.();
 
     let totalFilled = 0;
     let totalPlots = 0;
@@ -102,25 +362,40 @@ export function createViews(ctx) {
       const prog = e.parameters.length && sessions.length ? M.progress(e, sessions[0].id, e.parameters[0].id) : null;
       const pct = prog && prog.total > 0 ? Math.round((prog.filled / prog.total) * 100) : 0;
       const meta = t('home.cardMeta', { t: e.treatments.length, r: e.reps, p: e.plots.length });
+      const cloudMeta = !e.isSample ? ctx.cloud?.getMeta(e.id) : null;
+      const canQuickSave = Boolean(acct && ctx.cloud && !e.isSample && cloudMeta?.role !== 'viewer');
+      const busy = cloudBusyId === e.id;
 
-      return h('article', { class: `exp-card${e.archived ? ' archived' : ''}` },
-        h('a', { class: 'exp-card-main', href: `#/e/${e.id}/layout` },
-          h('div', { class: 'exp-tags' },
-            tag(designName(e)),
-            e.crop ? tag(e.crop, 'soft') : null,
-            e.isSample ? tag(t('tag.example'), 'accent') : null,
-            e.archived ? tag(t('tag.archived'), 'accent') : null),
-          h('h3', { class: 'exp-card-title' }, e.title),
-          h('p', { class: 'exp-card-sub' }, [e.location, meta].filter(Boolean).join(' · ')),
-          prog ? h('div', { class: 'exp-prog-wrap' },
-            h('div', { class: 'exp-prog-head' },
-              h('span', { class: 'muted small' }, t('home.progress', prog)),
-              h('strong', { class: 'exp-pct' }, `${pct}%`)),
-            h('progress', { class: 'exp-bar', value: String(pct), max: '100' })) : null),
-        h('div', { class: 'exp-card-foot' },
-          h('a', { class: 'exp-qlink', href: `#/e/${e.id}/layout` }, t('home.quickLayout')),
-          h('a', { class: 'exp-qlink', href: `#/e/${e.id}/entry` }, t('home.quickEntry')),
-          h('a', { class: 'exp-qlink primary', href: `#/e/${e.id}/analysis` }, t('home.quickAnalysis'))));
+      return h('div', {},
+        h('article', { class: `exp-card${e.archived ? ' archived' : ''}` },
+          h('a', { class: 'exp-card-main', href: `#/e/${e.id}/layout` },
+            h('div', { class: 'exp-tags' },
+              tag(designName(e)),
+              e.crop ? tag(e.crop, 'soft') : null,
+              cloudMeta ? tag(t('cloud.syncedTag', { rev: cloudMeta.revision }), 'soft') : null,
+              e.isSample ? tag(t('tag.example'), 'accent') : null,
+              e.archived ? tag(t('tag.archived'), 'accent') : null),
+            h('h3', { class: 'exp-card-title' }, e.title),
+            h('p', { class: 'exp-card-sub' }, [e.location, meta].filter(Boolean).join(' · ')),
+            prog ? h('div', { class: 'exp-prog-wrap' },
+              h('div', { class: 'exp-prog-head' },
+                h('span', { class: 'muted small' }, t('home.progress', prog)),
+                h('strong', { class: 'exp-pct' }, `${pct}%`)),
+              h('progress', { class: 'exp-bar', value: String(pct), max: '100' })) : null),
+          h('div', { class: `exp-card-foot${canQuickSave ? ' with-cloud' : ''}` },
+            h('a', { class: 'exp-qlink', href: `#/e/${e.id}/layout` }, t('home.quickLayout')),
+            h('a', { class: 'exp-qlink', href: `#/e/${e.id}/entry` }, t('home.quickEntry')),
+            h('a', { class: 'exp-qlink primary', href: `#/e/${e.id}/analysis` }, t('home.quickAnalysis')),
+            canQuickSave
+              ? h('button', {
+                type: 'button',
+                class: 'exp-qbtn',
+                disabled: busy,
+                onclick: () => doSaveToCloud(e),
+              }, busy ? t('cloud.saving') : t(cloudMeta ? 'cloud.updateShort' : 'cloud.saveBtn'))
+              : null)),
+        pt402NoticeEl(e.id),
+        conflictNoticeEl(e));
     };
 
     const q = homeQuery.trim().toLowerCase();
@@ -151,7 +426,6 @@ export function createViews(ctx) {
     });
 
     const plotPct = totalPlots > 0 ? Math.round((totalFilled / totalPlots) * 100) : 0;
-    const acct = ctx.user?.();
 
     return h('div', { class: 'dash-page' },
       h('div', { class: 'dash-head' },
@@ -202,6 +476,8 @@ export function createViews(ctx) {
         : visible.length === 0
           ? h('div', { class: 'empty-panel' }, h('p', { class: 'muted' }, t('home.noMatch')))
           : h('div', { class: 'exp-list' }, visible.map(card)),
+
+      cloudAccountSection(),
 
       h('div', { class: 'local-strip' },
         h('strong', {}, t('home.localTitle')),
@@ -319,6 +595,7 @@ export function createViews(ctx) {
       h('h1', { class: 'exp-title' }, e.title),
       h('p', { class: 'exp-tags' }, tag(designName(e, true)), e.isSample ? tag(t('tag.example'), 'accent') : null, e.archived ? tag(t('tag.archived'), 'accent') : null,
         h('span', { class: 'muted small' }, [e.crop, e.location].filter(Boolean).join(' · '))),
+      cloudBar(e),
       h('nav', { class: 'tabs', 'aria-label': e.title },
         tabs.map((k) => h('a', { href: `#/e/${e.id}/${k}`, 'aria-current': k === tab ? 'page' : null }, t(`tab.${k}`)))),
       e.archived && tab !== 'info' ? h('div', { class: 'card note small' }, t('exp.archivedNote')) : null,
@@ -728,6 +1005,17 @@ export function createViews(ctx) {
           e.archived = !e.archived; store.save(); ctx.rerender();
         } }, e.archived ? t('info.unarchive') : t('info.archive'))),
         h('p', { class: 'muted small' }, limitBlocked ? t('info.limitBlock', { limit: ctx.info.freeActiveLimit }) : t('info.archiveNote'))),
+      !e.isSample && ctx.cloud?.getMeta(e.id)?.role === 'owner'
+        ? h('div', { class: 'card' },
+          h('h3', {}, t('cloud.infoTitle')),
+          h('p', { class: 'muted small' }, t('cloud.deleteNote')),
+          h('button', {
+            class: 'btn ghost danger-btn',
+            type: 'button',
+            disabled: cloudBusyId === e.id,
+            onclick: () => doDeleteFromCloud(e.id),
+          }, t('cloud.deleteBtn')))
+        : null,
       h('div', { class: 'card danger' }, h('h3', {}, t('info.danger')),
         h('button', { class: 'btn ghost danger-btn', type: 'button', onclick: () => {
           if (!confirm(t('info.deleteConfirm'))) return;
