@@ -4,7 +4,7 @@ import { createT } from './i18n.js';
 import { makeFmt, clear, h } from './dom.js';
 import * as M from './model.js';
 import { createViews } from './views.js';
-import { createCloudSync, CLOUD_META_KEY } from './cloud-sync.js';
+import { createCloudSync, CLOUD_META_KEY, CLOUD_PENDING_KEY } from './cloud-sync.js';
 import { createSessionStore } from '../../shared/session.js';
 import { SUPABASE_URL, SUPABASE_KEY } from '../../akun/config.js';
 
@@ -131,7 +131,7 @@ function boot() {
   // Another tab changed the data: take its version instead of overwriting it later.
   window.addEventListener('storage', (ev) => {
     if (ev.key === 'rancob.web.v1') { store.reload(); render(true); }
-    else if (ev.key === CLOUD_META_KEY) { cloud.reloadMeta(); render(true); }
+    else if (ev.key === CLOUD_META_KEY || ev.key === CLOUD_PENDING_KEY) { cloud.reloadMeta(); render(true); }
   });
   session.subscribe((next) => {
     paintAccount();

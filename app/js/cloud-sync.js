@@ -9,6 +9,8 @@ import { uid } from './model.js';
 import { jwtSub } from '../../shared/session.js';
 
 export const CLOUD_META_KEY = 'rancob.web.cloud.v1';
+export const CLOUD_PENDING_KEY = 'rancob.web.cloud.pending.v1';
+const MAX_PRIOR_DOCS = 10;
 
 function safeLocalStorage() {
   try {
@@ -19,11 +21,50 @@ function safeLocalStorage() {
   }
 }
 
+function loadJsonMap(st, storageKey) {
+  if (!st) return {};
+  try {
+    const raw = st.getItem(storageKey);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function persistJsonMap(st, storageKey, data) {
+  if (!st) return;
+  try {
+    st.setItem(storageKey, JSON.stringify(data));
+  } catch {
+    /* ignore quota errors; in-memory state stays valid for this tab */
+  }
+}
+
+function collectPriorDocs(pending) {
+  if (!pending) return [];
+  const list = Array.isArray(pending.priorDocs) ? [...pending.priorDocs] : [];
+  if (
+    pending.deleted === false &&
+    typeof pending.docText === 'string' &&
+    Number.isFinite(Number(pending.expectedRevision))
+  ) {
+    const rev = Number(pending.expectedRevision);
+    if (!list.some((x) => x.expectedRevision === rev && x.docText === pending.docText)) {
+      list.push({ expectedRevision: rev, docText: pending.docText });
+    }
+  }
+  return list.slice(-MAX_PRIOR_DOCS);
+}
+
 /**
  * Creates the cloud sync service bound to `session` (from `shared/session.js`).
  * Keeps per-experiment sync metadata (`revision`, `role`, `ownerId`, `baseText`,
  * `syncedAt`) in `CLOUD_META_KEY` so local backups (`toBackup`) stay untouched
- * while Android-only tables in `baseText` survive across reloads.
+ * while Android-only tables in `baseText` survive across reloads, and stores
+ * in-flight write operations in `CLOUD_PENDING_KEY` to safely recover lost
+ * responses via `document_history` without false conflicts.
  */
 export function createCloudSync({
   url,
@@ -35,41 +76,49 @@ export function createCloudSync({
   now = () => new Date(),
 } = {}) {
   const origin = String(url ?? '').replace(/\/+$/, '');
-  let metaById = loadAllMeta(storage);
+  let metaById = loadJsonMap(storage, CLOUD_META_KEY);
+  let pendingById = loadJsonMap(storage, CLOUD_PENDING_KEY);
   const conflicts = new Map();
 
-  function loadAllMeta(st) {
-    if (!st) return {};
-    try {
-      const raw = st.getItem(CLOUD_META_KEY);
-      if (!raw) return {};
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
-    } catch {
-      return {};
-    }
+  function persistMeta() {
+    persistJsonMap(storage, CLOUD_META_KEY, metaById);
   }
 
-  function persistMeta() {
-    if (!storage) return;
-    try {
-      storage.setItem(CLOUD_META_KEY, JSON.stringify(metaById));
-    } catch {
-      /* ignore quota errors; in-memory metaById stays valid for this tab */
-    }
+  function persistPending() {
+    persistJsonMap(storage, CLOUD_PENDING_KEY, pendingById);
   }
 
   function reloadMeta() {
-    metaById = loadAllMeta(storage);
+    metaById = loadJsonMap(storage, CLOUD_META_KEY);
+    pendingById = loadJsonMap(storage, CLOUD_PENDING_KEY);
   }
 
   function getMeta(expId) {
     return metaById[expId] ?? null;
   }
 
+  function getPending(expId) {
+    return pendingById[expId] ?? null;
+  }
+
+  function setPending(expId, pending) {
+    pendingById[expId] = pending;
+    persistPending();
+  }
+
+  function clearPending(expId) {
+    if (!(expId in pendingById)) return;
+    delete pendingById[expId];
+    persistPending();
+  }
+
   function setMeta(expId, meta) {
-    if (!meta) delete metaById[expId];
-    else metaById[expId] = meta;
+    if (!meta) {
+      delete metaById[expId];
+      clearPending(expId);
+    } else {
+      metaById[expId] = meta;
+    }
     persistMeta();
   }
 
@@ -161,7 +210,7 @@ export function createCloudSync({
   }
 
   /** Downloads a single cloud document by `id` and converts it to a web experiment. */
-  async function openDocument(id) {
+  async function openDocument(id, { commit = true } = {}) {
     const auth = await requireToken();
     if (!auth.ok) return auth;
 
@@ -207,17 +256,96 @@ export function createCloudSync({
       baseText: row.document,
       syncedAt: row.updated_at ?? now().toISOString(),
     };
-    setMeta(row.id, meta);
-    clearConflict(row.id);
+    const applyOpen = () => {
+      setMeta(row.id, meta);
+      clearConflict(row.id);
+      clearPending(row.id);
+    };
+    if (commit) applyOpen();
 
-    return { ok: true, experiment, meta };
+    return { ok: true, experiment, meta, commit: applyOpen };
+  }
+
+  /**
+   * Reuses the previous pending operationId + document when retrying an
+   * unchanged write after a network/5xx drop; otherwise allocates a fresh
+   * operationId while keeping prior candidate documents for lost-write rebase.
+   */
+  async function prepareAndWrite(token, { experiment, expectedRevision, baseDoc, onIdsAssigned }) {
+    const expId = experiment.id;
+    const existingPending = getPending(expId);
+    const priorDocs = collectPriorDocs(existingPending);
+
+    let operationId = null;
+    let docText = null;
+
+    if (
+      existingPending &&
+      existingPending.deleted === false &&
+      Number(existingPending.expectedRevision) === expectedRevision &&
+      typeof existingPending.docText === 'string' &&
+      Number.isFinite(existingPending.updatedAtMs)
+    ) {
+      try {
+        const pendingDoc = parseDocument(existingPending.docText);
+        const check = toDocument(structuredClone(experiment), pendingDoc, {
+          now: new Date(existingPending.updatedAtMs),
+          newId,
+        });
+        if (check.text === existingPending.docText) {
+          toDocument(experiment, pendingDoc, {
+            now: new Date(existingPending.updatedAtMs),
+            newId,
+          });
+          onIdsAssigned?.();
+          operationId = existingPending.operationId;
+          docText = existingPending.docText;
+        }
+      } catch {
+        /* fall through to fresh encoding */
+      }
+    }
+
+    if (!operationId) {
+      const writeNow = now();
+      let encoded;
+      try {
+        encoded = toDocument(experiment, baseDoc, { now: writeNow, newId });
+      } catch {
+        return { ok: false, error: 'invalidDocument' };
+      }
+      // Persist any newly generated row IDs on `experiment` before network call
+      onIdsAssigned?.();
+      docText = encoded.text;
+      operationId = newId();
+      setPending(expId, {
+        operationId,
+        expectedRevision,
+        docText,
+        deleted: false,
+        updatedAtMs: writeNow.getTime(),
+        priorDocs,
+      });
+    }
+
+    return writeRpc(token, {
+      experiment,
+      expId,
+      expectedRevision,
+      operationId,
+      docText,
+      deleted: false,
+      priorDocs,
+      onIdsAssigned,
+    });
   }
 
   /**
    * Saves `experiment` to `rancob_documents` via `rancob_write_document` using
    * optimistic concurrency (`expectedRevision`).
-   * On revision mismatch (`accepted === false`), stores the server version in
-   * `conflicts` and returns `{ ok: false, error: 'conflict', conflict }`.
+   * On revision mismatch (`accepted === false`), auto-rebases if the server's
+   * document matches an earlier lost write from this client, or stores the
+   * server version in `conflicts` and returns `{ ok: false, error: 'conflict', conflict }`.
    */
   async function saveExperiment(experiment, { onIdsAssigned } = {}) {
     if (!experiment || experiment.isSample) {
@@ -233,20 +361,11 @@ export function createCloudSync({
       try { baseDoc = parseDocument(meta.baseText); } catch { baseDoc = null; }
     }
 
-    let encoded;
-    try {
-      encoded = toDocument(experiment, baseDoc, { now: now(), newId });
-    } catch {
-      return { ok: false, error: 'invalidDocument' };
-    }
-    // Persist any newly generated row IDs on `experiment` before network call
-    onIdsAssigned?.();
-
-    return writeRpc(auth.token, {
-      expId: experiment.id,
+    return prepareAndWrite(auth.token, {
+      experiment,
       expectedRevision,
-      docText: encoded.text,
-      deleted: false,
+      baseDoc,
+      onIdsAssigned,
     });
   }
 
@@ -278,19 +397,11 @@ export function createCloudSync({
       }
     }
 
-    let encoded;
-    try {
-      encoded = toDocument(experiment, baseDoc, { now: now(), newId });
-    } catch {
-      return { ok: false, error: 'invalidDocument' };
-    }
-    onIdsAssigned?.();
-
-    return writeRpc(auth.token, {
-      expId: experiment.id,
+    return prepareAndWrite(auth.token, {
+      experiment,
       expectedRevision: conflict.serverRevision,
-      docText: encoded.text,
-      deleted: false,
+      baseDoc,
+      onIdsAssigned,
     });
   }
 
@@ -327,6 +438,7 @@ export function createCloudSync({
     };
     setMeta(expId, meta);
     clearConflict(expId);
+    clearPending(expId);
     return { ok: true, deletedOnServer: false, experiment, meta };
   }
 
@@ -349,8 +461,24 @@ export function createCloudSync({
       return { ok: true };
     }
 
-    const first = await callRpc(auth.token, expId, rev, null, true);
-    if (!first.ok) return first;
+    const existingPending = getPending(expId);
+    const opId = existingPending && existingPending.deleted === true && Number(existingPending.expectedRevision) === rev
+      ? existingPending.operationId
+      : newId();
+    setPending(expId, {
+      operationId: opId,
+      expectedRevision: rev,
+      docText: null,
+      deleted: true,
+      updatedAtMs: now().getTime(),
+      priorDocs: collectPriorDocs(existingPending),
+    });
+
+    const first = await callRpc(auth.token, expId, rev, opId, null, true);
+    if (!first.ok) {
+      handleWriteFailure(expId, first.error);
+      return first;
+    }
 
     if (first.data.accepted === false) {
       if (first.data.deleted) {
@@ -358,10 +486,27 @@ export function createCloudSync({
         clearConflict(expId);
         return { ok: true };
       }
-      if (first.data.role !== 'owner') return { ok: false, error: 'readOnly' };
-      const retry = await callRpc(auth.token, expId, Number(first.data.revision), null, true);
-      if (!retry.ok) return retry;
+      if (first.data.role !== 'owner') {
+        clearPending(expId);
+        return { ok: false, error: 'readOnly' };
+      }
+      const nextRev = Number(first.data.revision);
+      const retryOpId = newId();
+      setPending(expId, {
+        operationId: retryOpId,
+        expectedRevision: nextRev,
+        docText: null,
+        deleted: true,
+        updatedAtMs: now().getTime(),
+        priorDocs: [],
+      });
+      const retry = await callRpc(auth.token, expId, nextRev, retryOpId, null, true);
+      if (!retry.ok) {
+        handleWriteFailure(expId, retry.error);
+        return retry;
+      }
       if (retry.data.accepted === false && !retry.data.deleted) {
+        clearPending(expId);
         return { ok: false, error: 'conflict' };
       }
     }
@@ -371,7 +516,12 @@ export function createCloudSync({
     return { ok: true };
   }
 
-  async function callRpc(token, expId, expectedRevision, docText, deleted) {
+  function handleWriteFailure(expId, err) {
+    if (err === 'missing') setMeta(expId, null);
+    else if (err !== 'network' && err !== 'server') clearPending(expId);
+  }
+
+  async function callRpc(token, expId, expectedRevision, operationId, docText, deleted) {
     let res;
     try {
       res = await f(`${origin}/rest/v1/rpc/rancob_write_document`, {
@@ -380,7 +530,7 @@ export function createCloudSync({
         body: JSON.stringify({
           p_id: expId,
           p_expected_revision: expectedRevision,
-          p_operation_id: newId(),
+          p_operation_id: operationId,
           p_document: docText,
           p_deleted: deleted,
         }),
@@ -395,10 +545,52 @@ export function createCloudSync({
     return { ok: true, data };
   }
 
-  async function writeRpc(token, { expId, expectedRevision, docText, deleted }) {
-    const r = await callRpc(token, expId, expectedRevision, docText, deleted);
+  function tryRebaseOntoServer(experiment, data, onIdsAssigned) {
+    const expId = experiment.id;
+    const serverRev = Number(data.revision);
+    const rebaseNow = now();
+    let rebasedEncoded;
+    try {
+      const rebasedDoc = parseDocument(data.document);
+      rebasedEncoded = toDocument(experiment, rebasedDoc, { now: rebaseNow, newId });
+    } catch {
+      return null;
+    }
+    onIdsAssigned?.();
+    const prevMeta = getMeta(expId);
+    setMeta(expId, {
+      revision: serverRev,
+      role: data.role || prevMeta?.role || 'owner',
+      ownerId: data.owner_id ?? prevMeta?.ownerId,
+      baseText: data.document,
+      syncedAt: rebaseNow.toISOString(),
+    });
+    const operationId = newId();
+    setPending(expId, {
+      operationId,
+      expectedRevision: serverRev,
+      docText: rebasedEncoded.text,
+      deleted: false,
+      updatedAtMs: rebaseNow.getTime(),
+      priorDocs: [],
+    });
+    return { operationId, docText: rebasedEncoded.text };
+  }
+
+  async function writeRpc(token, {
+    experiment,
+    expId,
+    expectedRevision,
+    operationId,
+    docText,
+    deleted,
+    priorDocs = [],
+    onIdsAssigned,
+    allowRebase = true,
+  }) {
+    const r = await callRpc(token, expId, expectedRevision, operationId, docText, deleted);
     if (!r.ok) {
-      if (r.error === 'missing') setMeta(expId, null);
+      handleWriteFailure(expId, r.error);
       return r;
     }
 
@@ -413,9 +605,34 @@ export function createCloudSync({
       };
       setMeta(expId, meta);
       clearConflict(expId);
+      clearPending(expId);
       return { ok: true, meta };
     }
 
+    if (allowRebase && !deleted && !data.deleted && typeof data.document === 'string' && experiment) {
+      const serverRev = Number(data.revision);
+      const matchedSelf = priorDocs.some(
+        (cand) => serverRev === cand.expectedRevision + 1 && data.document === cand.docText,
+      );
+      if (matchedSelf) {
+        const rebased = tryRebaseOntoServer(experiment, data, onIdsAssigned);
+        if (rebased) {
+          return writeRpc(token, {
+            experiment,
+            expId,
+            expectedRevision: serverRev,
+            operationId: rebased.operationId,
+            docText: rebased.docText,
+            deleted: false,
+            priorDocs: [],
+            onIdsAssigned,
+            allowRebase: false,
+          });
+        }
+      }
+    }
+
+    clearPending(expId);
     const conflict = {
       id: expId,
       serverRevision: Number(data.revision),
@@ -446,6 +663,7 @@ export function createCloudSync({
   return {
     getMeta,
     setMeta,
+    getPending,
     reloadMeta,
     getConflict,
     clearConflict,

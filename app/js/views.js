@@ -100,6 +100,11 @@ export function createViews(ctx) {
 
   function doAcceptCloudVersion(expId) {
     if (!ctx.cloud) return;
+    const conflict = ctx.cloud.getConflict?.(expId);
+    const existing = store.find(expId);
+    if (conflict && !conflict.serverDeleted && existing && ctx.cloud.hasLocalChanges(existing) && !confirm(t('cloud.replaceLocalConfirm'))) {
+      return;
+    }
     const r = ctx.cloud.acceptCloudVersion(expId);
     if (!r.ok) {
       ctx.say(t('cloud.errServer'), true);
@@ -111,7 +116,6 @@ export function createViews(ctx) {
       ctx.refreshCloudList?.();
       return;
     }
-    const existing = store.find(expId);
     if (!r.experiment.archived && (!existing || existing.archived) && !M.canActivate(core, store.state)) {
       r.experiment.archived = true;
     }
@@ -122,9 +126,14 @@ export function createViews(ctx) {
 
   async function doOpenFromCloud(id, { navigate = true } = {}) {
     if (!ctx.cloud || cloudBusyId) return;
+    const before = store.find(id);
+    const hadChanges = Boolean(before && ctx.cloud.hasLocalChanges(before));
+    if (hadChanges && !confirm(t('cloud.replaceLocalConfirm'))) return;
+    const beforeSnap = before ? JSON.stringify(before) : null;
+
     cloudBusyId = id;
     ctx.rerender();
-    const r = await ctx.cloud.openDocument(id);
+    const r = await ctx.cloud.openDocument(id, { commit: false });
     cloudBusyId = null;
     if (!r.ok) {
       const errKey = r.error === 'auth'
@@ -136,6 +145,15 @@ export function createViews(ctx) {
       ctx.rerender();
       return;
     }
+
+    const current = store.find(id);
+    const changedInFlight = Boolean(current && (beforeSnap === null || JSON.stringify(current) !== beforeSnap));
+    if (changedInFlight && ctx.cloud.hasLocalChanges(current) && !confirm(t('cloud.replaceLocalConfirm'))) {
+      ctx.rerender();
+      return;
+    }
+
+    r.commit?.();
     const existing = store.find(id);
     let archivedOnOpen = false;
     if (!r.experiment.archived && (!existing || existing.archived) && !M.canActivate(core, store.state)) {
