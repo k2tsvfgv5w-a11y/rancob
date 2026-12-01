@@ -4,24 +4,36 @@ import { createT } from './i18n.js';
 import { makeFmt, clear, h } from './dom.js';
 import * as M from './model.js';
 import { createViews } from './views.js';
+import { createSessionStore } from '../../shared/session.js';
+import { SUPABASE_URL, SUPABASE_KEY } from '../../akun/config.js';
 
 const store = createStore();
+const session = createSessionStore({ url: SUPABASE_URL, key: SUPABASE_KEY });
 const guess = () => ((navigator.language || 'id').toLowerCase().startsWith('en') ? 'en' : 'id');
 let lang = store.state.lang ?? guess();
 const t = createT(() => lang);
 const app = document.getElementById('app');
 
 const ctx = {
-  core: null, info: null, store, t,
+  core: null, info: null, store, session, t,
+  user: () => session.get(),
   lang: () => lang,
   fmt: () => makeFmt(lang),
   go, rerender, say,
 };
 
+function paintAccount() {
+  const el = document.getElementById('topbar-account');
+  if (!el) return;
+  const u = session.get();
+  el.textContent = u?.email || t('nav.account');
+}
+
 function applyStatic() {
   document.documentElement.lang = lang;
   for (const el of document.querySelectorAll('[data-t]')) el.textContent = t(el.dataset.t);
   for (const el of document.querySelectorAll('[data-t-label]')) el.setAttribute('aria-label', t(el.dataset.tLabel));
+  paintAccount();
 }
 
 let toastTimer;
@@ -92,6 +104,16 @@ function boot() {
   window.addEventListener('storage', (ev) => {
     if (ev.key === 'rancob.web.v1') { store.reload(); render(true); }
   });
+  session.subscribe(() => {
+    paintAccount();
+    render(true);
+  });
+  if (session.get()) {
+    session.ensureValid().then(() => {
+      paintAccount();
+      render(true);
+    });
+  }
   render(false);
 }
 

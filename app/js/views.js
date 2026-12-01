@@ -151,6 +151,7 @@ export function createViews(ctx) {
     });
 
     const plotPct = totalPlots > 0 ? Math.round((totalFilled / totalPlots) * 100) : 0;
+    const acct = ctx.user?.();
 
     return h('div', { class: 'dash-page' },
       h('div', { class: 'dash-head' },
@@ -185,9 +186,9 @@ export function createViews(ctx) {
           h('strong', { class: 'kpi-v' }, String(experiments.length)),
           h('span', { class: 'kpi-sub' }, t('home.limit', { active, limit }))),
         h('a', { class: 'kpi-box kpi-cta', href: '../akun/' },
-          h('span', { class: 'kpi-k' }, t('home.kpiAccount')),
-          h('strong', { class: 'kpi-v kpi-v-sm' }, t('home.kpiAccountCta')),
-          h('span', { class: 'kpi-sub' }, 'Pro · Tim 3/6/12 · Supervisor'))),
+          h('span', { class: 'kpi-k' }, t(acct?.email ? 'home.kpiSignedIn' : 'home.kpiAccount')),
+          h('strong', { class: 'kpi-v kpi-v-sm' }, acct?.email || t('home.kpiAccountCta')),
+          h('span', { class: 'kpi-sub' }, acct?.email ? t('home.kpiManageAccount') : 'Pro · Tim 3/6/12 · Supervisor'))),
 
       h('div', { class: 'dash-toolbar' },
         searchInput,

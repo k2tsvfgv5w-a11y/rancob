@@ -57,11 +57,15 @@ dengan jadwal `days`; sesi panennya tetap tertaut lewat `session_parameters`.
   di web lalu disimpan ulang tanpa kehilangan baris.
 - Syarat keluar: tes dua arah lulus untuk RAL, RAK, dan faktorial 2–3 faktor.
 
-### W2: Sesi bersama dan izin jaringan
-- Satu modul sesi dipakai `/akun/` dan `/app/`, dengan token penyegaran dan masa berlaku.
+### W2: Sesi bersama dan izin jaringan — selesai 1 Desember 2026
+- Satu modul sesi (`shared/session.js`) dipakai `/akun/` dan `/app/`, menyimpan `access_token`,
+  `refresh_token`, `expires_at`, dan `email` di `localStorage` (`rancob.session.v1`), menyegarkan
+  otomatis lewat `POST /auth/v1/token?grant_type=refresh_token` sebelum kedaluwarsa, serta
+  membersihkan sesi di semua tab lewat event `storage`.
 - CSP `/app/`: `connect-src` hanya `https://wxfvupvzxiudmmeyjxqw.supabase.co`.
-- Perbarui privasi dan beranda: data di browser, kecuali percobaan yang Anda simpan ke akun.
-- Syarat keluar: masuk di `/akun/` dikenali di `/app/`, token yang kedaluwarsa disegarkan.
+- Teks privasi dan beranda ("data tersimpan di browser Anda, kecuali percobaan yang Anda simpan
+  ke akun") ditahan untuk tayang bersamaan dengan W3.
+- Uji: `tools/test-session.mjs` ditambahkan ke `npm test`.
 
 ### W3: Simpan, buka, perbarui
 - Tombol "Simpan ke akun" per percobaan, daftar "Di akun Anda", dan "Buka di browser ini".

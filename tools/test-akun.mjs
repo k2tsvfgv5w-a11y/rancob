@@ -70,9 +70,20 @@ test('requestCode reports rate limits, server failures and network errors', asyn
 });
 
 test('verifyCode posts type=email and returns the session', async () => {
-  const f = spy(reply(200, { access_token: 'tok', user: { email: 'a@b.id' } }));
-  const r = await mk(f).verifyCode('A@B.id', ' 4829 1537 ');
-  assert.deepEqual(r, { ok: true, session: { token: 'tok', email: 'a@b.id' } });
+  const nowMs = 1_796_126_400_000;
+  const f = spy(reply(200, { access_token: 'tok', refresh_token: 'ref-1', expires_in: 3600, user: { email: 'a@b.id' } }));
+  const auth = createAuth({ url: 'https://x.supabase.co/', key: 'sb_publishable_test', fetch: f, now: () => nowMs });
+  const r = await auth.verifyCode('A@B.id', ' 4829 1537 ');
+  assert.deepEqual(r, {
+    ok: true,
+    session: {
+      token: 'tok',
+      access_token: 'tok',
+      refresh_token: 'ref-1',
+      expires_at: 1_796_126_400 + 3600,
+      email: 'a@b.id',
+    },
+  });
   assert.equal(f.calls[0].u, 'https://x.supabase.co/auth/v1/verify');
   assert.deepEqual(f.calls[0].body, { type: 'email', email: 'a@b.id', token: '48291537' });
 });
@@ -116,7 +127,14 @@ test('every text key used by the page exists', () => {
 });
 
 test('parseAuthHash reads the session or the error that Supabase puts in the URL', () => {
-  assert.deepEqual(parseAuthHash('#access_token=abc&refresh_token=r&expires_in=3600&token_type=bearer&type=signup'), { token: 'abc' });
+  assert.deepEqual(
+    parseAuthHash('#access_token=abc&refresh_token=r&expires_in=3600&token_type=bearer&type=signup', 1_700_000_000_000),
+    { token: 'abc', access_token: 'abc', refresh_token: 'r', expires_at: 1_700_003_600 },
+  );
+  assert.deepEqual(
+    parseAuthHash('#access_token=abc&refresh_token=r2&expires_at=1800000000&token_type=bearer'),
+    { token: 'abc', access_token: 'abc', refresh_token: 'r2', expires_at: 1_800_000_000 },
+  );
   assert.deepEqual(parseAuthHash('#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired'), { error: 'link' });
   assert.deepEqual(parseAuthHash('#error=server_error'), { error: 'other' });
   for (const none of ['', '#', '#section', null, undefined]) assert.equal(parseAuthHash(none), null, String(none));

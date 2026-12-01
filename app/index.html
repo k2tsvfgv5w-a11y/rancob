@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://wxfvupvzxiudmmeyjxqw.supabase.co; form-action 'none'; base-uri 'none'; object-src 'none'">
   <meta name="referrer" content="no-referrer">
   <title>Rancob Web – input data dan analisis percobaan</title>
   <meta name="description" content="Rancang percobaan RAL, RAK, dan faktorial, catat data, lalu analisis dengan ANOVA, DMRT, BNJ, dan BNT langsung di browser. Data tersimpan hanya di perangkat Anda.">
@@ -65,7 +65,7 @@
           </span>
         </div>
         <div class="topbar-right">
-          <a class="topbar-btn" href="../akun/" data-t="nav.account">Akun &amp; Tim</a>
+          <a id="topbar-account" class="topbar-btn" href="../akun/" data-t="nav.account">Akun &amp; Tim</a>
           <a class="topbar-btn primary" href="#/baru" data-t="home.new">Percobaan baru</a>
         </div>
       </header>
