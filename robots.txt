@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /akun/
+
+Sitemap: https://rancob.id/sitemap.xml
