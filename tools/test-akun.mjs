@@ -14,6 +14,7 @@ const {
   createProClient,
   isProActive,
   isTrustedMidtransUrl,
+  prorateAddonSeatIdr,
   recommendTeamBundle,
   priceTeamSelection,
   summarizeSupervisorData,
@@ -224,9 +225,18 @@ test('pro client reads entitlement and validates trusted Midtrans redirect URLs'
   assert.deepEqual(await badRedirect.startWebOrder('tok', 'pro_semester'), { ok: false, error: 'other' });
   assert.deepEqual(await pro.startWebOrder('tok', 'unknown'), { ok: false, error: 'badInput' });
 
-  const syncSpy = spy(reply(200, { completed: 1, pro_until: '2027-11-27T00:00:00Z' }));
+  const syncSpy = spy(reply(200, {
+    completed: 1,
+    pro_until: '2027-11-27T00:00:00Z',
+    needs_review_orders: [{ order_id: 'RANCOB-REV-1', amount_idr: 44622 }],
+  }));
   const syncClient = createProClient({ url: 'https://x.supabase.co/', key: 'sb_publishable_test', fetch: syncSpy });
-  assert.deepEqual(await syncClient.syncOrders('tok'), { ok: true, completed: 1, proUntil: '2027-11-27T00:00:00Z' });
+  assert.deepEqual(await syncClient.syncOrders('tok'), {
+    ok: true,
+    completed: 1,
+    proUntil: '2027-11-27T00:00:00Z',
+    needsReviewOrders: [{ order_id: 'RANCOB-REV-1', amount_idr: 44622 }],
+  });
   assert.deepEqual(syncSpy.calls[0].body, { action: 'sync' });
 });
 
@@ -300,4 +310,54 @@ test('team bundle calculator, checkout options, seat RPC, and supervisor dashboa
   assert.equal(sum.avgProgress, 80);
   assert.equal(sum.activePics, 3);
   assert.equal(sum.groups.find((g) => g.email === 'rina@lab.id').activeCount, 2);
+});
+
+test('P0-P1: consent-gated invitations, addon seat proration, and team_sales_disabled handling', async () => {
+  const now = new Date('2026-12-01T00:00:00Z');
+  // Full 365 days -> Rp89.000
+  assert.equal(prorateAddonSeatIdr('2027-12-01T00:00:00Z', now), 89000);
+  // Half year (183 days) -> prorated ceil((183/365)*89000) = 44622
+  assert.equal(prorateAddonSeatIdr('2027-06-02T00:00:00Z', now), Math.ceil((183 / 365) * 89000));
+  // 5 days left -> Rp10.000 minimum floor
+  assert.equal(prorateAddonSeatIdr('2026-12-06T00:00:00Z', now), 10000);
+  // Expired / null -> fallback annual rate
+  assert.equal(prorateAddonSeatIdr('2026-01-01T00:00:00Z', now), 89000);
+  assert.equal(prorateAddonSeatIdr(null, now), 89000);
+
+  // Unconsented 'invited' members are excluded from Supervisor Dashboard PIC groups & count
+  const withInvited = summarizeSupervisorData(
+    [{ id: '1', owner_id: 'u1', owner_email: 'spv@lab.id', pic_name: 'Supervisor', progress_pct: 50, archived: false }],
+    [
+      { user_id: 'u1', email: 'spv@lab.id', display_name: 'Supervisor', role: 'supervisor', status: 'active' },
+      { user_id: null, email: 'sari@lab.id', display_name: 'Sari', role: 'pic', status: 'invited' },
+    ],
+  );
+  assert.equal(withInvited.activePics, 1);
+  assert.equal(withInvited.groups.some((g) => g.email === 'sari@lab.id'), false);
+
+  // Accept, decline, and leave RPC payloads
+  const rpcSpy = spy(reply(200, { ok: true, status: 'active' }));
+  const client = createProClient({ url: 'https://x.supabase.co/', key: 'sb_publishable_test', fetch: rpcSpy });
+  assert.equal((await client.teamManage('tok', 'accept', { member_id: 42 })).ok, true);
+  assert.deepEqual(rpcSpy.calls[0].body, { p_action: 'accept', p_payload: { member_id: 42 } });
+  assert.equal((await client.teamManage('tok', 'decline', { member_id: 42 })).ok, true);
+  assert.deepEqual(rpcSpy.calls[1].body, { p_action: 'decline', p_payload: { member_id: 42 } });
+  assert.equal((await client.teamManage('tok', 'leave', { member_id: 42 })).ok, true);
+  assert.deepEqual(rpcSpy.calls[2].body, { p_action: 'leave', p_payload: { member_id: 42 } });
+
+  // Unavailable/expired invitation maps to inviteGone
+  const goneClient = createProClient({
+    url: 'https://x.supabase.co/',
+    key: 'sb_publishable_test',
+    fetch: reply(400, { message: 'Invitation is unavailable or expired' }),
+  });
+  assert.deepEqual(await goneClient.teamManage('tok', 'accept', { member_id: 99 }), { ok: false, error: 'inviteGone' });
+
+  // Server-side TEAM_SALES_ENABLED=false returns 400 team_sales_disabled
+  const disabledClient = createProClient({
+    url: 'https://x.supabase.co/',
+    key: 'sb_publishable_test',
+    fetch: reply(400, { error: 'team_sales_disabled' }),
+  });
+  assert.deepEqual(await disabledClient.startWebOrder('tok', 'team_6_year'), { ok: false, error: 'team_sales_disabled' });
 });
