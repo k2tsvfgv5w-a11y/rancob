@@ -18,7 +18,9 @@
   <link rel="alternate" hreflang="en" href="https://rancob.id/en.html">
   <link rel="icon" href="favicon.png">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="alur.css">
   <script type="module" src="hero.js"></script>
+  <script type="module" src="alur.js"></script>
 </head>
 <body>
   <a class="skip" href="#isi">Langsung ke isi</a>
@@ -92,6 +94,63 @@
     <section id="tampilan" aria-labelledby="judul-tampilan">
       <h2 id="judul-tampilan">Lihat tampilannya di HP</h2>
       <p class="lead">Dirancang agar nyaman dibaca di bawah matahari lapangan, dari denah petak sampai tabel sidik ragam dan interaksi faktorial.</p>
+      <div class="alur" id="alur" data-scene="1">
+        <ol class="alur-steps">
+          <li><button type="button" class="alur-step is-active" aria-current="step"><span class="alur-n">01</span><strong>Catat per petak</strong><span class="d">Ketik nilai tiap sampel di lapangan. Rata-rata langsung terhitung dan petak terisi satu per satu, tanpa sinyal.</span><span class="alur-bar" aria-hidden="true"></span></button></li>
+          <li><button type="button" class="alur-step" aria-current="false"><span class="alur-n">02</span><strong>Data dicek otomatis</strong><span class="d">Data yang belum lengkap, nilai yang dicurigai pencilan, dan kenormalan sisaan diperiksa sebelum dianalisis.</span><span class="alur-bar" aria-hidden="true"></span></button></li>
+          <li><button type="button" class="alur-step" aria-current="false"><span class="alur-n">03</span><strong>Hasil siap tulis</strong><span class="d">Tabel sidik ragam dan uji lanjut DMRT keluar dengan notasi huruf, tanpa menyalin ulang ke Excel.</span><span class="alur-bar" aria-hidden="true"></span></button></li>
+        </ol>
+        <figure class="alur-stage" aria-label="Animasi alur Rancob dari mencatat data, mengecek data, sampai hasil ANOVA dan DMRT">
+          <div class="alur-phone" aria-hidden="true">
+            <div class="alur-screen">
+              <div class="sc sc1">
+                <div class="ph-head"><small>Dosis pupuk N pada padi · RAK</small><strong>Plot 1 · P3 · U1</strong></div>
+                <div class="ph-card">
+                  <div class="ph-lbl">Tinggi tanaman (cm)</div>
+                  <div class="ph-inputs"><div class="ph-in"><small>S1</small><b></b></div><div class="ph-in"><small>S2</small><b></b></div><div class="ph-in"><small>S3</small><b></b></div></div>
+                  <div class="ph-avg"><span>Rata-rata</span><b data-avg>58,47</b></div>
+                  <div class="ph-btn">Simpan &amp; lanjut</div>
+                </div>
+                <div class="ph-prog"><span>Petak terisi</span><b data-count>0/16</b></div>
+                <div class="ph-meter"><i></i></div>
+                <div class="ph-grid"><span class="ph-cell p3">P3</span><span class="ph-cell p1">P1</span><span class="ph-cell p4">P4</span><span class="ph-cell p2">P2</span><span class="ph-cell p2">P2</span><span class="ph-cell p4">P4</span><span class="ph-cell p1">P1</span><span class="ph-cell p3">P3</span><span class="ph-cell p1">P1</span><span class="ph-cell p3">P3</span><span class="ph-cell p2">P2</span><span class="ph-cell p4">P4</span><span class="ph-cell p4">P4</span><span class="ph-cell p2">P2</span><span class="ph-cell p3">P3</span><span class="ph-cell p1">P1</span></div>
+              </div>
+              <div class="sc sc2">
+                <div class="ph-head"><small>Sebelum dianalisis · 14 HST</small><strong>Cek data</strong></div>
+                <ul class="ph-list">
+                  <li><span class="ph-tick"></span><div><b>Data lengkap</b><span class="v">16 dari 16 petak terisi</span></div></li>
+                  <li><span class="ph-tick"></span><div><b>Tidak ada pencilan</b><span class="v">Semua nilai dalam batas wajar</span></div></li>
+                  <li><span class="ph-tick"></span><div><b>Sisaan menyebar normal</b><span class="v">Shapiro-Wilk W = 0,953 · p = 0,531</span></div></li>
+                </ul>
+                <div class="ph-go">Lihat hasil analisis</div>
+              </div>
+              <div class="sc sc3">
+                <div class="ph-head"><small>Dosis pupuk N pada padi · RAK</small><strong>Tinggi tanaman · 14 HST</strong></div>
+                <table class="ph-anova">
+                  <tr><th>SK</th><th>db</th><th>KT</th><th>F hitung</th></tr>
+                  <tr class="r"><td>Kelompok</td><td>3</td><td>1,07</td><td>4,10*</td></tr>
+                  <tr class="r"><td>Perlakuan</td><td>3</td><td>47,92</td><td class="sig">184,31**</td></tr>
+                  <tr class="r"><td>Galat</td><td>9</td><td>0,26</td><td></td></tr>
+                </table>
+                <div class="ph-kk">KK = 1,4% · ** beda sangat nyata</div>
+                <div class="ph-dmrt">
+                  <h4>DMRT (Duncan) · α 5%</h4>
+                  <div class="ph-row"><span class="t">P3</span><span class="bar"><i></i></span><span class="n">39,60</span><span class="l">a</span></div>
+                  <div class="ph-row"><span class="t">P2</span><span class="bar"><i></i></span><span class="n">38,90</span><span class="l">a</span></div>
+                  <div class="ph-row"><span class="t">P1</span><span class="bar"><i></i></span><span class="n">35,40</span><span class="l">b</span></div>
+                  <div class="ph-row"><span class="t">P0</span><span class="bar"><i></i></span><span class="n">32,10</span><span class="l">c</span></div>
+                  <div class="ph-note">Angka yang diikuti huruf yang sama tidak berbeda nyata.</div>
+                </div>
+                <div class="ph-done">Siap ditulis di laporan</div>
+              </div>
+            </div>
+          </div>
+          <div class="alur-foot">
+            <button type="button" class="alur-toggle" aria-pressed="false" data-pause="Jeda animasi" data-play="Putar animasi">Jeda animasi</button>
+            <span class="alur-note">Contoh data percobaan RAK, 4 perlakuan × 4 kelompok.</span>
+          </div>
+        </figure>
+      </div>
       <div class="showcase">
         <figure class="phone-shot">
           <div class="phone-frame"><img src="img/screen-denah.webp" alt="Tampilan denah lahan RAK 4 kali 4 di aplikasi Rancob" width="540" height="960" loading="lazy"></div>
