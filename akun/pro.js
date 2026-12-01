@@ -13,6 +13,17 @@ export const TEAM_ADDON_PRICE = {
   year: 89000,
 };
 
+/** Prorates a single add-on seat to the remaining days until `proUntil` (min Rp10.000). */
+export function prorateAddonSeatIdr(proUntil, now = new Date()) {
+  const expiryMs = proUntil ? Date.parse(proUntil) : NaN;
+  if (!Number.isFinite(expiryMs) || expiryMs <= now.getTime()) return TEAM_ADDON_PRICE.year;
+  const remainingDays = Math.max(1, Math.ceil((expiryMs - now.getTime()) / 86_400_000));
+  return Math.min(
+    TEAM_ADDON_PRICE.year,
+    Math.max(10000, Math.ceil((remainingDays / 365) * TEAM_ADDON_PRICE.year)),
+  );
+}
+
 export const TEAM_TIERS = [
   {
     tier: 'team_3',
@@ -129,6 +140,7 @@ export function summarizeSupervisorData(experiments = [], members = []) {
 
   const groupMap = new Map();
   for (const m of members) {
+    if (m.status !== 'active') continue;
     const key = m.user_id || m.email;
     groupMap.set(key, {
       key,
@@ -236,6 +248,7 @@ export function createProClient({ url, key, fetch: f = globalThis.fetch }) {
         ok: true,
         completed: Number(data.completed ?? 0),
         proUntil: typeof data.pro_until === 'string' ? data.pro_until : null,
+        needsReviewOrders: Array.isArray(data.needs_review_orders) ? data.needs_review_orders : [],
       };
     },
 
@@ -293,6 +306,7 @@ export function createProClient({ url, key, fetch: f = globalThis.fetch }) {
         const msg = String(data?.message || '');
         if (/seat limit/i.test(msg)) return { ok: false, error: 'seatLimit' };
         if (/invalid team member/i.test(msg)) return { ok: false, error: 'badMember' };
+        if (/invitation is unavailable/i.test(msg)) return { ok: false, error: 'inviteGone' };
         if (/active team plan/i.test(msg)) return { ok: false, error: 'noTeam' };
         return { ok: false, error: res.status >= 500 ? 'server' : 'other' };
       }

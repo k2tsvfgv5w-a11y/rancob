@@ -2,8 +2,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tools/test-web.mjs tools/test-akun.mjs tools/test-verify-testers.mjs",
+    "test": "node --test tools/test-web.mjs tools/test-akun.mjs tools/test-verify-testers.mjs tools/test-validasi.mjs",
     "sync": "node tools/sync-paket.mjs",
+    "validasi": "node tools/validasi.mjs",
     "build:core": "node tools/build-core.mjs",
     "verify:core": "node tools/verify-core.mjs"
   }

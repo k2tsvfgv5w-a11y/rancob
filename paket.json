@@ -1,7 +1,7 @@
 {
   "catatan": "Dibuat oleh tools/sync-paket.mjs. Jangan diedit manual.",
   "sumber": {
-    "aplikasi": "c0ed0d8"
+    "aplikasi": "3db5f65"
   },
   "gratis": {
     "percobaanAktif": 1
@@ -26,7 +26,7 @@
       "proRowActive": "Percobaan aktif",
       "proRowCore": "Analisis, jadwal, kegiatan, foto, ekspor",
       "proRowSync": "Sinkron cloud (percobaan)",
-      "proRowCollab": "Kolaborator · segera",
+      "proRowCollab": "Kolaborator",
       "unlimited": "Tak terbatas",
       "perSemester": "Per semester",
       "semesterLength": "6 bulan",
@@ -47,7 +47,7 @@
       "proRowActive": "Active experiments",
       "proRowCore": "Analysis, schedules, activities, photos, export",
       "proRowSync": "Cloud sync (experiments)",
-      "proRowCollab": "Collaborators · soon",
+      "proRowCollab": "Collaborators",
       "unlimited": "Unlimited",
       "perSemester": "Per semester",
       "semesterLength": "6 months",
