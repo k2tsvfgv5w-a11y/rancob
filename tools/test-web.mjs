@@ -13,7 +13,9 @@ const core = globalThis.RancobCore;
 
 const M = await import(join(site, 'app/js/model.js'));
 const { createStore } = await import(join(site, 'app/js/store.js'));
-const { STRINGS } = await import(join(site, 'app/js/i18n.js'));
+const { STRINGS, createT } = await import(join(site, 'app/js/i18n.js'));
+const { makeFmt } = await import(join(site, 'app/js/dom.js'));
+const { createViews, BETA_CTA_KEY } = await import(join(site, 'app/js/views.js'));
 
 const baseForm = (over = {}) => ({ ...M.emptyForm(), title: 'Uji', dapList: '14, 28', parameters: [{ name: 'Tinggi', unit: 'cm', samples: 1 }], ...over });
 const filled = (e, f) => {
@@ -233,4 +235,123 @@ test('layout seeds are diverse and in the app range (agri_core newSeed is clock 
   assert.ok(new Set(seeds).size > 450, `distinct: ${new Set(seeds).size}`);
   assert.ok(new Set(seeds.map((x) => x % 1000)).size > 300, 'seeds must not all be multiples of 1000');
   assert.equal(typeof core.newSeed, 'undefined');
+});
+
+function installMiniDom() {
+  class MiniText {
+    constructor(text) { this.nodeType = 3; this.textContent = String(text); }
+  }
+  class MiniElement {
+    constructor(tag) {
+      this.nodeType = 1;
+      this.tagName = tag.toUpperCase();
+      this.className = '';
+      this.attrs = new Map();
+      this.children = [];
+      this.listeners = new Map();
+    }
+    setAttribute(k, v) { this.attrs.set(k, String(v)); }
+    getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+    removeAttribute(k) { this.attrs.delete(k); }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    click() {
+      for (const fn of this.listeners.get('click') ?? []) fn({ type: 'click', preventDefault() {} });
+    }
+    append(...nodes) {
+      for (const n of nodes) {
+        this.children.push(n && n.nodeType ? n : new MiniText(n));
+      }
+    }
+    get firstChild() { return this.children[0] ?? null; }
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) this.children.splice(idx, 1);
+      return child;
+    }
+    get textContent() { return this.children.map((c) => c.textContent).join(''); }
+    set textContent(v) { this.children = v === '' ? [] : [new MiniText(v)]; }
+  }
+  globalThis.document = {
+    createElement: (tag) => new MiniElement(tag),
+    createTextNode: (text) => new MiniText(text),
+  };
+}
+
+function findAll(node, pred, out = []) {
+  if (!node || node.nodeType !== 1) return out;
+  if (pred(node)) out.push(node);
+  for (const ch of node.children) findAll(ch, pred, out);
+  return out;
+}
+
+test('contextual Android beta CTA renders in layout & ready analysis, supports ID/EN, and persists dismissal', () => {
+  installMiniDom();
+  const mem = new Map();
+  const storage = {
+    getItem: (k) => mem.get(k) ?? null,
+    setItem: (k, v) => mem.set(k, String(v)),
+  };
+  const store = createStore(storage);
+  const emptyExp = store.add(M.makeExperiment(core, baseForm(), { seed: 21 }));
+  const sampleExp = store.add(M.makeExample(core, 'id'));
+
+  let lang = 'id';
+  let rerenders = 0;
+  const makeCtx = () => ({
+    core,
+    info: M.call(core, 'info'),
+    store,
+    storage,
+    t: createT(() => lang),
+    lang: () => lang,
+    fmt: () => makeFmt(lang),
+    go: () => {},
+    rerender: () => { rerenders++; },
+    say: () => {},
+  });
+
+  const views = createViews(makeCtx());
+
+  // 1) Layout view renders contextual CTA pointing to ../penguji/ with 6-month Pro offer
+  const layoutDom = views.experiment(emptyExp.id, 'layout');
+  const layoutCtas = findAll(layoutDom, (el) => el.getAttribute('data-beta-cta') === 'layout');
+  assert.equal(layoutCtas.length, 1);
+  assert.match(layoutCtas[0].textContent, /Rancob Pro gratis 6 bulan/);
+  const layoutLink = findAll(layoutCtas[0], (el) => el.tagName === 'A')[0];
+  assert.equal(layoutLink.getAttribute('href'), '../penguji/');
+  assert.equal(layoutLink.textContent, 'Daftar Uji Android');
+
+  // 2) Analysis view does NOT render CTA when data is empty or incomplete
+  const emptyAnalysisDom = views.experiment(emptyExp.id, 'analysis');
+  assert.equal(findAll(emptyAnalysisDom, (el) => el.getAttribute('data-beta-cta') !== null).length, 0);
+
+  // 3) Analysis view DOES render CTA once ANOVA & post-hoc results are rendered
+  const readyAnalysisDom = views.experiment(sampleExp.id, 'analysis');
+  const analysisCtas = findAll(readyAnalysisDom, (el) => el.getAttribute('data-beta-cta') === 'analysis');
+  assert.equal(analysisCtas.length, 1);
+  assert.match(analysisCtas[0].textContent, /Excel/);
+
+  // 4) English translation check + strict no-inline-style check
+  lang = 'en';
+  const enAnalysisDom = views.experiment(sampleExp.id, 'analysis');
+  const enCta = findAll(enAnalysisDom, (el) => el.getAttribute('data-beta-cta') === 'analysis')[0];
+  assert.match(enCta.textContent, /6 months of Rancob Pro free/);
+  assert.equal(findAll(enCta, (el) => el.tagName === 'A')[0].textContent, 'Join Android Beta');
+  assert.equal(findAll(enAnalysisDom, (el) => el.getAttribute('style') !== null).length, 0);
+
+  // 5) Dismissing hides CTA across both views and persists in localStorage across reload
+  const dismissBtn = findAll(enCta, (el) => el.tagName === 'BUTTON')[0];
+  dismissBtn.click();
+  assert.equal(mem.get(BETA_CTA_KEY), '1');
+  assert.equal(rerenders, 1);
+  assert.equal(findAll(views.experiment(emptyExp.id, 'layout'), (el) => el.getAttribute('data-beta-cta') !== null).length, 0);
+  assert.equal(findAll(views.experiment(sampleExp.id, 'analysis'), (el) => el.getAttribute('data-beta-cta') !== null).length, 0);
+
+  // Fresh views instance reading same storage stays dismissed
+  const reloadedViews = createViews(makeCtx());
+  assert.equal(findAll(reloadedViews.experiment(sampleExp.id, 'layout'), (el) => el.getAttribute('data-beta-cta') !== null).length, 0);
+  assert.equal(findAll(reloadedViews.experiment(sampleExp.id, 'analysis'), (el) => el.getAttribute('data-beta-cta') !== null).length, 0);
 });
