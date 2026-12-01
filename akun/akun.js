@@ -9,6 +9,7 @@ import {
   isProActive,
   TEAM_TIERS,
   TEAM_ADDON_PRICE,
+  prorateAddonSeatIdr,
   recommendTeamBundle,
   priceTeamSelection,
   summarizeSupervisorData,
@@ -56,8 +57,10 @@ const state = {
     myTeam: null,
     members: [],
     assignedTeam: null,
+    invitations: [],
     wsTab: 'dash', // 'dash' | 'seats' | 'billing'
     msg: null,
+    invMsg: null,
     busy: false,
     renameInput: '',
     assignName: '',
@@ -222,7 +225,10 @@ async function loadTeam() {
     state.team.myTeam = r.data.my_team ?? null;
     state.team.members = Array.isArray(r.data.members) ? r.data.members : [];
     state.team.assignedTeam = r.data.assigned_team ?? null;
-    if (r.data.effective_pro_until) state.pro.proUntil = r.data.effective_pro_until;
+    state.team.invitations = Array.isArray(r.data.invitations) ? r.data.invitations : [];
+    if (r.data.effective_pro_until !== undefined) {
+      state.pro.proUntil = r.data.effective_pro_until;
+    }
     if (state.team.myTeam?.name && !state.team.renameInput) {
       state.team.renameInput = state.team.myTeam.name;
     }
@@ -349,6 +355,28 @@ async function handleRoleToggle(member) {
   await loadTeam();
 }
 
+async function handleTeamInvitation(action, memberId) {
+  if (!state.user || state.team.busy) return;
+  state.team.busy = true; state.team.invMsg = null; render();
+  const r = await proClient.teamManage(state.user.token, action, { member_id: memberId });
+  state.team.busy = false;
+  if (!r.ok) {
+    const key = r.error === 'inviteGone'
+      ? 'team.errInviteGone'
+      : r.error === 'network'
+        ? 'err.network'
+        : 'err.other';
+    state.team.invMsg = { kind: 'error', key };
+    render();
+    return;
+  }
+  state.team.invMsg = {
+    kind: 'info',
+    key: action === 'accept' ? 'team.invAccepted' : action === 'decline' ? 'team.invDeclined' : 'team.leaveOk',
+  };
+  await loadPro();
+}
+
 async function signOut() {
   const tok = state.user?.token;
   state.user = null;
@@ -360,7 +388,9 @@ async function signOut() {
   state.team.myTeam = null;
   state.team.members = [];
   state.team.assignedTeam = null;
+  state.team.invitations = [];
   state.team.msg = null;
+  state.team.invMsg = null;
   state.dash.enabled = false;
   state.dash.experiments = [];
   session.save(null); state.step = 'email'; state.email = ''; render();
@@ -569,13 +599,52 @@ function proCard() {
       h('button', { type: 'button', class: 'btn ghost', disabled: state.pro.loading, onclick: loadPro }, t('pro.refresh'))));
 }
 
-// ---- Assigned Team Banner (for PIC members assigned by a Supervisor) ----
+// ---- Team Invitations Box (consent-gated; independent of TEAM_SALES_ENABLED) ----
+function teamInvitationsCard() {
+  const list = state.team.invitations;
+  if (!list.length && !state.team.invMsg) return null;
+  return h('div', { class: 'card inv-card' },
+    h('h2', null, t('team.invTitle')),
+    state.team.invMsg
+      ? h('p', { class: `msg ${state.team.invMsg.kind}`, role: state.team.invMsg.kind === 'error' ? 'alert' : 'status' }, t(state.team.invMsg.key))
+      : null,
+    ...list.map((inv) =>
+      h('div', { class: 'inv-item' },
+        h('strong', null, t('team.invFrom', {
+          team: inv.team_name,
+          role: roleLabel(inv.role),
+          until: fmtShortDate(inv.pro_until),
+        })),
+        h('p', { class: 'inv-disclosure' }, t('team.invDisclosure')),
+        h('div', { class: 'row' },
+          h('button', {
+            type: 'button',
+            class: 'btn primary sm',
+            disabled: state.team.busy,
+            onclick: () => handleTeamInvitation('accept', inv.member_id),
+          }, t('team.invAccept')),
+          h('button', {
+            type: 'button',
+            class: 'btn ghost sm',
+            disabled: state.team.busy,
+            onclick: () => handleTeamInvitation('decline', inv.member_id),
+          }, t('team.invDecline'))))));
+}
+
+// ---- Assigned Team Banner (for PIC members who accepted a Team seat) ----
 function assignedTeamBanner() {
   const at = state.team.assignedTeam;
   if (!at || !at.active) return null;
   return h('div', { class: 'assigned-card' },
-    h('h3', null, t('team.assignedTitle', { team: at.team_name })),
-    h('p', null, t('team.assignedBody', { role: roleLabel(at.role), until: fmtShortDate(at.pro_until) })));
+    h('div', null,
+      h('h3', null, t('team.assignedTitle', { team: at.team_name })),
+      h('p', null, t('team.assignedBody', { role: roleLabel(at.role), until: fmtShortDate(at.pro_until) }))),
+    h('button', {
+      type: 'button',
+      class: 'btn danger-ghost',
+      disabled: state.team.busy,
+      onclick: () => handleTeamInvitation('leave', at.member_id),
+    }, t('team.leaveBtn')));
 }
 
 // ---- Supervisor-ONLY: Seat Management Panel ----
@@ -610,7 +679,7 @@ function seatManagerCard() {
           h('div', { class: 'member-top' },
             h('span', { class: 'member-name' }, m.display_name || m.email),
             h('span', { class: `chip${m.role === 'supervisor' ? ' ok' : ''}` }, roleLabel(m.role)),
-            h('span', { class: `chip ${m.status === 'active' ? 'ok' : 'warn'}` }, t(m.status === 'active' ? 'team.statusActive' : 'team.statusPending'))),
+            h('span', { class: `chip ${m.status === 'active' ? 'ok' : 'warn'}` }, t(m.status === 'active' ? 'team.statusActive' : 'team.statusInvited'))),
           h('span', { class: 'member-mail' }, `${m.email}${trialCount > 0 ? ` · ${trialCount} percobaan aktif` : ''}`)),
         m.is_owner
           ? null
@@ -670,12 +739,14 @@ function seatManagerCard() {
         class: 'btn primary',
         disabled: state.team.busy || full,
       }, state.team.busy ? t('team.assignBusy') : t('team.assignBtn')),
-      h('button', {
-        type: 'button',
-        class: 'btn ghost',
-        disabled: Boolean(state.pro.payingPlan),
-        onclick: () => payPlan('team_addon_year', { extraSeats: 1 }),
-      }, t('team.addonBtn', { price: fmtRp(TEAM_ADDON_PRICE.year) }))));
+      TEAM_SALES_ENABLED
+        ? h('button', {
+          type: 'button',
+          class: 'btn ghost',
+          disabled: Boolean(state.pro.payingPlan),
+          onclick: () => payPlan('team_addon_year', { extraSeats: 1 }),
+        }, t('team.addonBtn', { price: fmtRp(prorateAddonSeatIdr(team.pro_until)) }))
+        : null));
 
   return h('div', { class: 'seats-split' },
     h('div', { class: 'card' },
@@ -870,7 +941,7 @@ function renderSidebarNav() {
 function signedIn() {
   const isSup = state.team.isSupervisor && state.team.myTeam;
   if (!isSup) {
-    return h('div', null, profileCard(), assignedTeamBanner(), proCard());
+    return h('div', null, profileCard(), teamInvitationsCard(), assignedTeamBanner(), proCard());
   }
 
   const wsTab = (id, label) => h('button', {
@@ -889,7 +960,7 @@ function signedIn() {
     ? supervisorDashboardCard()
     : state.team.wsTab === 'seats'
       ? seatManagerCard()
-      : h('div', null, profileCard(), proCard());
+      : h('div', null, profileCard(), teamInvitationsCard(), assignedTeamBanner(), proCard());
 
   return h('div', null, nav, content);
 }
