@@ -1,5 +1,5 @@
-// Local-only persistence: everything stays in this browser (localStorage).
-// Nothing is sent anywhere; the page's Content-Security-Policy forbids network requests.
+// Local browser persistence (`localStorage` key `rancob.web.v1`).
+// Experiments stay local unless the user explicitly saves one to their account.
 
 const KEY = 'rancob.web.v1';
 
@@ -50,6 +50,13 @@ export function createStore(storage = safeStorage()) {
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     find(id) { return state.experiments.find((e) => e.id === id) ?? null; },
     add(e) { state.experiments.unshift(e); this.save(); return e; },
+    upsert(e) {
+      const idx = state.experiments.findIndex((x) => x.id === e.id);
+      if (idx >= 0) state.experiments[idx] = e;
+      else state.experiments.unshift(e);
+      this.save();
+      return e;
+    },
     remove(id) { state.experiments = state.experiments.filter((e) => e.id !== id); this.save(); },
     /** Approximate size of the stored data in bytes. */
     size() { return JSON.stringify(state).length; },

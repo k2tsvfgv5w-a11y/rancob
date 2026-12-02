@@ -13,9 +13,25 @@ export const validCode = (s) => /^\d{6,10}$/.test(cleanCode(s));
  * Reads what Supabase puts in the URL hash after the emailed button is tapped:
  * `#access_token=...` on success, `#error=...&error_code=otp_expired` for a dead link.
  */
-export function parseAuthHash(hash) {
+export function parseAuthHash(hash, nowMs = Date.now()) {
   const p = new URLSearchParams(String(hash ?? '').replace(/^#/, ''));
-  if (p.get('access_token')) return { token: p.get('access_token') };
+  const accessToken = p.get('access_token');
+  if (accessToken) {
+    const refreshToken = p.get('refresh_token') || null;
+    const expAt = Number(p.get('expires_at'));
+    const expIn = Number(p.get('expires_in'));
+    const expiresAt = Number.isFinite(expAt) && expAt > 0
+      ? Math.floor(expAt)
+      : Number.isFinite(expIn) && expIn > 0
+        ? Math.floor(nowMs / 1000) + Math.floor(expIn)
+        : null;
+    return {
+      token: accessToken,
+      access_token: accessToken,
+      refresh_token: refreshToken,
+      expires_at: expiresAt,
+    };
+  }
   if (p.get('error') || p.get('error_code')) return { error: p.get('error_code') === 'otp_expired' ? 'link' : 'other' };
   return null;
 }
@@ -31,7 +47,7 @@ export function classify(status, body) {
   return 'other';
 }
 
-export function createAuth({ url, key, fetch: f = globalThis.fetch }) {
+export function createAuth({ url, key, fetch: f = globalThis.fetch, now = () => Date.now() }) {
   const base = String(url).replace(/\/+$/, '') + '/auth/v1';
   const headers = (token) => ({ 'Content-Type': 'application/json', apikey: key, ...(token ? { Authorization: `Bearer ${token}` } : {}) });
 
@@ -63,7 +79,24 @@ export function createAuth({ url, key, fetch: f = globalThis.fetch }) {
       if (!r.ok) return r;
       const d = r.data;
       if (!d?.access_token) return { ok: false, error: 'other' };
-      return { ok: true, session: { token: d.access_token, email: d.user?.email ?? cleanEmail(email) } };
+      const expAt = Number(d.expires_at);
+      const expIn = Number(d.expires_in);
+      const expiresAt = Number.isFinite(expAt) && expAt > 0
+        ? Math.floor(expAt)
+        : Number.isFinite(expIn) && expIn > 0
+          ? Math.floor(now() / 1000) + Math.floor(expIn)
+          : null;
+      const addr = cleanEmail(d.user?.email ?? email);
+      return {
+        ok: true,
+        session: {
+          token: d.access_token,
+          access_token: d.access_token,
+          refresh_token: d.refresh_token ?? null,
+          expires_at: expiresAt,
+          email: addr,
+        },
+      };
     },
     async getUser(token) {
       let res;

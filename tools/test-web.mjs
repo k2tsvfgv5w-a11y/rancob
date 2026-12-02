@@ -16,6 +16,9 @@ const { createStore } = await import(join(site, 'app/js/store.js'));
 const { STRINGS, createT } = await import(join(site, 'app/js/i18n.js'));
 const { makeFmt } = await import(join(site, 'app/js/dom.js'));
 const { createViews, BETA_CTA_KEY } = await import(join(site, 'app/js/views.js'));
+const { createCloudSync } = await import(join(site, 'app/js/cloud-sync.js'));
+const { createSessionStore } = await import(join(site, 'shared/session.js'));
+const { encodeDocument, parseDocument, toDocument } = await import(join(site, 'app/js/cloud-format.js'));
 
 const baseForm = (over = {}) => ({ ...M.emptyForm(), title: 'Uji', dapList: '14, 28', parameters: [{ name: 'Tinggi', unit: 'cm', samples: 1 }], ...over });
 const filled = (e, f) => {
@@ -354,4 +357,292 @@ test('contextual Android beta CTA renders in layout & ready analysis, supports I
   const reloadedViews = createViews(makeCtx());
   assert.equal(findAll(reloadedViews.experiment(sampleExp.id, 'layout'), (el) => el.getAttribute('data-beta-cta') !== null).length, 0);
   assert.equal(findAll(reloadedViews.experiment(sampleExp.id, 'analysis'), (el) => el.getAttribute('data-beta-cta') !== null).length, 0);
+});
+
+function withFakeDom(confirmImpl, fn) {
+  const prevDoc = globalThis.document;
+  const prevConfirm = globalThis.confirm;
+  const makeNode = (tag) => {
+    const el = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      attrs: {},
+      children: [],
+      listeners: {},
+      className: '',
+      setAttribute(k, v) { el.attrs[k] = v; },
+      addEventListener(ev, h) { el.listeners[ev] = h; },
+      append(...kids) { el.children.push(...kids); },
+    };
+    return el;
+  };
+  globalThis.document = {
+    createElement: makeNode,
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
+  };
+  globalThis.confirm = confirmImpl;
+  return Promise.resolve().then(fn).finally(() => {
+    globalThis.document = prevDoc;
+    globalThis.confirm = prevConfirm;
+  });
+}
+
+function nodeText(node) {
+  if (!node) return '';
+  if (node.nodeType === 3) return node.textContent;
+  return (node.children ?? []).map(nodeText).join('');
+}
+
+function findButton(node, label) {
+  if (!node || node.nodeType !== 1) return null;
+  if (node.tagName === 'BUTTON' && nodeText(node) === label) return node;
+  for (const child of node.children ?? []) {
+    const found = findButton(child, label);
+    if (found) return found;
+  }
+  return null;
+}
+
+function makeJwt(sub, exp = 1_900_000_000) {
+  const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  return `${enc({ alg: 'HS256', typ: 'JWT' })}.${enc({ sub, exp })}.sig`;
+}
+
+function makeMemStorage() {
+  const map = new Map();
+  return {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+  };
+}
+
+test('cloud UI confirms before overwriting unsaved local changes on reload, pull latest, in-flight edit, and conflict acceptance', async () => {
+  const userId = '11111111-1111-1111-1111-111111111111';
+  const serverDocs = new Map();
+  let getCount = 0;
+  let releasePendingGet = null;
+
+  const fetchImpl = async (urlStr, opts = {}) => {
+    const url = new URL(urlStr);
+    if (url.pathname.endsWith('/rest/v1/rancob_documents') && opts.method === 'GET') {
+      getCount++;
+      if (releasePendingGet) await releasePendingGet;
+      const id = url.searchParams.get('id')?.replace(/^eq\./, '');
+      const row = serverDocs.get(id);
+      return { ok: true, status: 200, json: async () => (row ? [row] : []) };
+    }
+    if (url.pathname.endsWith('/rest/v1/rancob_document_members') && opts.method === 'GET') {
+      return { ok: true, status: 200, json: async () => [] };
+    }
+    if (url.pathname.endsWith('/rest/v1/rpc/rancob_write_document') && opts.method === 'POST') {
+      const body = JSON.parse(opts.body);
+      const existing = serverDocs.get(body.p_id);
+      if (!existing) {
+        const row = {
+          id: body.p_id,
+          owner_id: userId,
+          revision: 1,
+          title: parseDocument(body.p_document).experiment.title,
+          document: body.p_document,
+          deleted: false,
+          updated_at: '2026-12-01T12:00:00Z',
+        };
+        serverDocs.set(body.p_id, row);
+        return { ok: true, status: 200, json: async () => ({ accepted: true, id: body.p_id, owner_id: userId, role: 'owner', revision: 1, document: body.p_document, deleted: false }) };
+      }
+      if (existing.revision !== Number(body.p_expected_revision)) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            accepted: false,
+            id: existing.id,
+            owner_id: existing.owner_id,
+            role: 'owner',
+            revision: existing.revision,
+            document: existing.document,
+            deleted: existing.deleted,
+          }),
+        };
+      }
+      existing.revision += 1;
+      existing.document = body.p_document;
+      return { ok: true, status: 200, json: async () => ({ accepted: true, id: existing.id, owner_id: existing.owner_id, role: 'owner', revision: existing.revision, document: existing.document, deleted: false }) };
+    }
+    throw new Error(`Unexpected fetch: ${urlStr}`);
+  };
+
+  const storage = makeMemStorage();
+  const session = createSessionStore({
+    url: 'https://wxfvupvzxiudmmeyjxqw.supabase.co',
+    key: 'sb_publishable_test',
+    storage,
+    legacyStorage: makeMemStorage(),
+    fetch: fetchImpl,
+    now: () => 1_800_000_000_000,
+  });
+  session.save({ access_token: makeJwt(userId), refresh_token: 'ref', expires_at: 1_900_000_000, email: 'a@b.id' });
+
+  const store = createStore(storage);
+  const cloud = createCloudSync({
+    url: 'https://wxfvupvzxiudmmeyjxqw.supabase.co',
+    key: 'sb_publishable_test',
+    session,
+    storage,
+    fetch: fetchImpl,
+    now: () => new Date('2026-12-01T12:00:00Z'),
+  });
+
+  const exp = store.add(M.makeExperiment(core, baseForm({ title: 'Judul Awal' }), { seed: 9 }));
+  assert.equal((await cloud.saveExperiment(exp, { onIdsAssigned: () => store.save() })).ok, true);
+
+  // Server advances to rev 2
+  const docV2 = parseDocument(serverDocs.get(exp.id).document);
+  docV2.experiment.title = 'Judul Cloud v2';
+  serverDocs.get(exp.id).revision = 2;
+  serverDocs.get(exp.id).title = 'Judul Cloud v2';
+  serverDocs.get(exp.id).document = encodeDocument(docV2);
+
+  const t = createT(() => 'id');
+  const confirmCalls = [];
+  let confirmAnswer = false;
+  const says = [];
+  const ctx = {
+    core,
+    info: M.call(core, 'info'),
+    store,
+    session,
+    cloud,
+    cloudList: {
+      loading: false,
+      loaded: true,
+      error: null,
+      items: [{ id: exp.id, ownerId: userId, revision: 2, title: 'Judul Cloud v2', updatedAt: '2026-12-01T12:05:00Z', role: 'owner' }],
+    },
+    t,
+    user: () => session.get(),
+    refreshCloudList: () => {},
+    lang: () => 'id',
+    fmt: () => makeFmt('id'),
+    go: () => {},
+    rerender: () => {},
+    say: (msg, isErr) => says.push({ msg, isErr }),
+  };
+
+  await withFakeDom((msg) => { confirmCalls.push(msg); return confirmAnswer; }, async () => {
+    const views = createViews(ctx);
+
+    // 1. User has unsaved local edits and clicks "Muat versi akun" -> cancels -> NO fetch, local & meta untouched!
+    exp.location = 'Edit Lokal Belum Simpan';
+    store.save();
+    getCount = 0;
+    confirmAnswer = false;
+    const reloadBtn = findButton(views.experiment(exp.id, 'layout'), t('cloud.reloadBtn'));
+    await reloadBtn.listeners.click();
+    assert.equal(confirmCalls.length, 1);
+    assert.equal(confirmCalls[0], t('cloud.replaceLocalConfirm'));
+    assert.equal(getCount, 0);
+    assert.equal(store.find(exp.id).location, 'Edit Lokal Belum Simpan');
+    assert.equal(cloud.getMeta(exp.id).revision, 1);
+
+    // 2. Same check from Home "Muat versi akun" (pullLatest) -> cancels -> preserved!
+    const pullBtn = findButton(views.home(), t('cloud.pullLatest'));
+    await pullBtn.listeners.click();
+    assert.equal(confirmCalls.length, 2);
+    assert.equal(getCount, 0);
+    assert.equal(store.find(exp.id).title, 'Judul Awal');
+
+    // 3. Confirming proceeds and updates both store and cloud metadata to rev 2
+    confirmAnswer = true;
+    await pullBtn.listeners.click();
+    assert.equal(confirmCalls.length, 3);
+    assert.equal(getCount, 1);
+    assert.equal(store.find(exp.id).title, 'Judul Cloud v2');
+    assert.equal(cloud.getMeta(exp.id).revision, 2);
+    assert.equal(cloud.hasLocalChanges(store.find(exp.id)), false);
+
+    // 4. When local copy has NO unsaved changes, pulling newer rev 3 skips confirm
+    const docV3 = parseDocument(serverDocs.get(exp.id).document);
+    docV3.experiment.title = 'Judul Cloud v3';
+    serverDocs.get(exp.id).revision = 3;
+    serverDocs.get(exp.id).title = 'Judul Cloud v3';
+    serverDocs.get(exp.id).document = encodeDocument(docV3);
+    ctx.cloudList.items[0].revision = 3;
+    await findButton(views.home(), t('cloud.pullLatest')).listeners.click();
+    assert.equal(confirmCalls.length, 3);
+    assert.equal(store.find(exp.id).title, 'Judul Cloud v3');
+    assert.equal(cloud.getMeta(exp.id).revision, 3);
+
+    // 5. In-flight edit while openDocument is awaiting: clean before click, edited mid-flight -> confirms on arrival; cancel preserves both local edit and old meta!
+    const docV4 = parseDocument(serverDocs.get(exp.id).document);
+    docV4.experiment.title = 'Judul Cloud v4';
+    serverDocs.get(exp.id).revision = 4;
+    serverDocs.get(exp.id).document = encodeDocument(docV4);
+    let resolveGet;
+    releasePendingGet = new Promise((res) => { resolveGet = res; });
+    confirmAnswer = false;
+    const inflightPromise = findButton(views.experiment(exp.id, 'layout'), t('cloud.reloadBtn')).listeners.click();
+    // User edits locally while network call is in flight
+    store.find(exp.id).location = 'Edit Saat Mengunduh';
+    store.save();
+    resolveGet();
+    releasePendingGet = null;
+    await inflightPromise;
+    assert.equal(confirmCalls.length, 4);
+    assert.equal(store.find(exp.id).location, 'Edit Saat Mengunduh');
+    assert.equal(store.find(exp.id).title, 'Judul Cloud v3');
+    assert.equal(cloud.getMeta(exp.id).revision, 3);
+
+    // 6. Local copy with NO cloud meta yet -> prompts confirm; cancel preserves local copy & null meta
+    const localOnly = store.add(M.makeExperiment(core, baseForm({ title: 'Lokal Tanpa Meta' }), { seed: 10 }));
+    const localOnlyCloud = { ...structuredClone(localOnly), title: 'Cloud Sama ID' };
+    serverDocs.set(localOnly.id, {
+      id: localOnly.id,
+      owner_id: userId,
+      revision: 1,
+      title: 'Cloud Sama ID',
+      document: toDocument(localOnlyCloud, null, { now: new Date('2026-12-01T12:10:00Z') }).text,
+      deleted: false,
+      updated_at: '2026-12-01T12:10:00Z',
+    });
+    ctx.cloudList.items.push({ id: localOnly.id, ownerId: userId, revision: 1, title: 'Cloud Sama ID', updatedAt: '2026-12-01T12:10:00Z', role: 'owner' });
+    confirmAnswer = false;
+    await findButton(views.home(), t('cloud.pullLatest')).listeners.click();
+    assert.equal(confirmCalls.length, 5);
+    assert.equal(store.find(localOnly.id).title, 'Lokal Tanpa Meta');
+    assert.equal(cloud.getMeta(localOnly.id), null);
+
+    // 7. Conflict resolution ("Pakai versi cloud"): cancel preserves local edits, meta & conflict; confirm replaces!
+    const confRes = await cloud.saveExperiment(store.find(exp.id), { onIdsAssigned: () => store.save() });
+    assert.equal(confRes.error, 'conflict');
+    assert.equal(confRes.conflict.serverRevision, 4);
+    confirmAnswer = false;
+    await findButton(views.experiment(exp.id, 'layout'), t('cloud.useCloud')).listeners.click();
+    assert.equal(confirmCalls.length, 6);
+    assert.equal(store.find(exp.id).location, 'Edit Saat Mengunduh');
+    assert.equal(cloud.getMeta(exp.id).revision, 3);
+    assert.ok(cloud.getConflict(exp.id));
+
+    confirmAnswer = true;
+    await findButton(views.experiment(exp.id, 'layout'), t('cloud.useCloud')).listeners.click();
+    assert.equal(confirmCalls.length, 7);
+    assert.equal(store.find(exp.id).title, 'Judul Cloud v4');
+    assert.equal(cloud.getMeta(exp.id).revision, 4);
+    assert.equal(cloud.getConflict(exp.id), null);
+
+    // 8. Deleted-on-server conflict ("Pakai versi cloud") keeps local copy intact without confirm prompt
+    serverDocs.get(exp.id).revision = 5;
+    serverDocs.get(exp.id).deleted = true;
+    serverDocs.get(exp.id).document = null;
+    store.find(exp.id).location = 'Tetap Aman Di Browser';
+    const delConf = await cloud.saveExperiment(store.find(exp.id), { onIdsAssigned: () => store.save() });
+    assert.equal(delConf.error, 'conflict');
+    assert.equal(delConf.conflict.serverDeleted, true);
+    await findButton(views.experiment(exp.id, 'layout'), t('cloud.useCloud')).listeners.click();
+    assert.equal(confirmCalls.length, 7);
+    assert.equal(store.find(exp.id).location, 'Tetap Aman Di Browser');
+    assert.equal(cloud.getMeta(exp.id), null);
+    assert.equal(cloud.getConflict(exp.id), null);
+  });
 });

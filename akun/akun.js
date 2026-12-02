@@ -15,21 +15,19 @@ import {
   summarizeSupervisorData,
 } from './pro.js';
 import { SUPABASE_URL, SUPABASE_KEY, TEAM_SALES_ENABLED } from './config.js';
+import { createSessionStore } from '../shared/session.js';
 import { STRINGS } from './i18n.js';
 import { parseTheme, isDark, toggled, initialOf } from './theme.js';
 
 const auth = createAuth({ url: SUPABASE_URL, key: SUPABASE_KEY });
 const proClient = createProClient({ url: SUPABASE_URL, key: SUPABASE_KEY });
+const session = createSessionStore({ url: SUPABASE_URL, key: SUPABASE_KEY });
 const root = document.getElementById('akun');
 const mainEl = document.getElementById('isi');
 const sbTeamNav = document.getElementById('sb-team-nav');
 const RESEND_SECONDS = 60;
 
 const safe = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
-const session = {
-  load() { const raw = safe(() => sessionStorage.getItem('rancob.akun.session')); try { const s = JSON.parse(raw); return s?.token && s?.email ? s : null; } catch { return null; } },
-  save(s) { safe(() => (s ? sessionStorage.setItem('rancob.akun.session', JSON.stringify(s)) : sessionStorage.removeItem('rancob.akun.session'))); },
-};
 
 let lang = safe(() => localStorage.getItem('rancob.akun.lang')) || ((navigator.language || 'id').startsWith('en') ? 'en' : 'id');
 if (!STRINGS[lang]) lang = 'id';
@@ -38,7 +36,8 @@ const fmtRp = (n) => (lang === 'en' ? 'Rp' + Math.round(n).toLocaleString('en-US
 
 const state = {
   mode: 'in', step: 'email', email: '', msg: null, busy: false, cooldown: 0, agreed: false,
-  user: session.load(), profile: null,
+  ephemeral: safe(() => sessionStorage.getItem('rancob.akun.ephemeral') === '1', false),
+  user: session.get(), profile: null,
   pro: {
     loading: false,
     proUntil: null,
@@ -129,6 +128,15 @@ async function sendCode(email) {
 function emailStep() {
   const input = h('input', { id: 'f-email', type: 'email', inputmode: 'email', autocomplete: 'email', autocapitalize: 'none', spellcheck: 'false', required: true, value: state.email, 'aria-invalid': state.msg?.key === 'err.email' ? 'true' : null });
   const agree = h('input', { id: 'f-terms', type: 'checkbox', checked: state.agreed, onchange: (e) => { state.agreed = e.target.checked; } });
+  const ephem = h('input', {
+    id: 'f-ephemeral',
+    type: 'checkbox',
+    checked: state.ephemeral,
+    onchange: (e) => {
+      state.ephemeral = e.target.checked;
+      safe(() => (state.ephemeral ? sessionStorage.setItem('rancob.akun.ephemeral', '1') : sessionStorage.removeItem('rancob.akun.ephemeral')));
+    },
+  });
   return h('form', { class: 'card form', novalidate: true, onsubmit: (e) => {
     e.preventDefault();
     const email = cleanEmail(input.value);
@@ -139,6 +147,7 @@ function emailStep() {
   } },
   tabs(),
   field('f-email', t('field.email'), input),
+  h('label', { class: 'check', for: 'f-ephemeral' }, ephem, h('span', null, t('field.ephemeral'))),
   state.mode === 'up' ? h('label', { class: 'check', for: 'f-terms' }, agree, h('span', null, termsLabel())) : null,
   msgEl(),
   h('button', { type: 'submit', class: 'btn primary', disabled: state.busy }, state.busy ? t('btn.sending') : t('btn.send')));
@@ -154,7 +163,8 @@ function codeStep() {
     state.busy = false;
     if (!r.ok) { setMsg('error', `err.${r.error}`); render(); return; }
     clearInterval(timer);
-    state.user = r.session; session.save(r.session); state.profile = null;
+    state.user = session.save(r.session, { ephemeral: state.ephemeral }); state.profile = null;
+    safe(() => sessionStorage.removeItem('rancob.akun.ephemeral'));
     state.step = 'email'; setMsg(); render(); loadProfile();
   } },
   msgEl(),
@@ -190,26 +200,63 @@ function profileRows() {
     row('prof.method', p.providers.length ? p.providers.map(methodLabel).join(', ') : '-'));
 }
 
+function clearSignedInState() {
+  state.user = null;
+  state.profile = null;
+  state.pro.proUntil = null;
+  state.pro.payingPlan = null;
+  state.pro.msg = null;
+  state.pro.needsReviewOrders = [];
+  state.team.isSupervisor = false;
+  state.team.myTeam = null;
+  state.team.members = [];
+  state.team.assignedTeam = null;
+  state.team.invitations = [];
+  state.team.msg = null;
+  state.team.invMsg = null;
+  state.dash.enabled = false;
+  state.dash.experiments = [];
+}
+
+async function freshToken() {
+  if (!state.user) return null;
+  const v = await session.ensureValid();
+  if (v.ok && v.session) {
+    state.user = v.session;
+    return v.session.access_token;
+  }
+  if (v.error === 'expired' || v.error === 'signedOut') {
+    clearSignedInState();
+    session.clear();
+    setMsg('error', 'err.expired');
+    render();
+    return null;
+  }
+  return state.user?.access_token ?? state.user?.token ?? null;
+}
+
 /** Fetches the account details; a rejected token means the session is over. */
 async function loadProfile() {
-  if (!state.user) return;
-  const r = await auth.getUser(state.user.token);
+  const token = await freshToken();
+  if (!token) return;
+  const r = await auth.getUser(token);
   if (r.ok) { state.profile = r.user; render(); loadPro(); return; }
   if (r.error === 'badCode') {
-    state.user = null; state.profile = null; session.save(null); setMsg('error', 'err.expired'); render();
+    clearSignedInState(); session.clear(); setMsg('error', 'err.expired'); render();
   }
 }
 
 async function loadPro() {
-  if (!state.user) return;
+  const token = await freshToken();
+  if (!token) return;
   state.pro.loading = true;
   render();
-  const synced = await proClient.syncOrders(state.user.token);
+  const synced = await proClient.syncOrders(token);
   if (synced.ok) {
     state.pro.proUntil = synced.proUntil;
     state.pro.needsReviewOrders = synced.needsReviewOrders ?? [];
   } else {
-    const r = await proClient.getEntitlement(state.user.token);
+    const r = await proClient.getEntitlement(token);
     if (r.ok) state.pro.proUntil = r.proUntil;
   }
   state.pro.loading = false;
@@ -217,10 +264,11 @@ async function loadPro() {
 }
 
 async function loadTeam() {
-  if (!state.user) return;
+  const token = await freshToken();
+  if (!token) return;
   state.team.loading = true;
   render();
-  const r = await proClient.teamManage(state.user.token, 'status', {});
+  const r = await proClient.teamManage(token, 'status', {});
   state.team.loading = false;
   if (r.ok && r.data) {
     state.team.isSupervisor = Boolean(r.data.is_team_supervisor);
@@ -246,9 +294,11 @@ async function loadTeam() {
 
 async function loadSupervisorDashboard() {
   if (!state.user || !state.team.isSupervisor) return;
+  const token = await freshToken();
+  if (!token) return;
   state.dash.loading = true;
   render();
-  const r = await proClient.getSupervisorDashboard(state.user.token);
+  const r = await proClient.getSupervisorDashboard(token);
   state.dash.loading = false;
   if (r.ok && r.data?.enabled) {
     state.dash.enabled = true;
@@ -265,11 +315,13 @@ async function payPlan(planId, opts = null) {
   state.pro.payingPlan = planId;
   state.pro.msg = null;
   render();
-  const r = await proClient.startWebOrder(state.user.token, planId, opts);
+  const token = await freshToken();
+  if (!token) { state.pro.payingPlan = null; return; }
+  const r = await proClient.startWebOrder(token, planId, opts);
   state.pro.payingPlan = null;
   if (!r.ok) {
     if (r.error === 'badCode') {
-      state.user = null; state.profile = null; session.save(null); setMsg('error', 'err.expired'); render(); return;
+      clearSignedInState(); session.clear(); setMsg('error', 'err.expired'); render(); return;
     }
     state.pro.msg = { kind: 'error', key: r.error === 'network' ? 'err.network' : 'pro.errServer' };
     render();
@@ -284,7 +336,9 @@ async function handleTeamRename(e) {
   const name = state.team.renameInput.trim();
   if (!name) return;
   state.team.busy = true; state.team.msg = null; render();
-  const r = await proClient.teamManage(state.user.token, 'rename', { name });
+  const token = await freshToken();
+  if (!token) { state.team.busy = false; return; }
+  const r = await proClient.teamManage(token, 'rename', { name });
   state.team.busy = false;
   if (!r.ok) {
     state.team.msg = { kind: 'error', key: r.error === 'network' ? 'err.network' : 'err.other' };
@@ -305,7 +359,9 @@ async function handleTeamAssign(e) {
     return;
   }
   state.team.busy = true; state.team.msg = null; render();
-  const r = await proClient.teamManage(state.user.token, 'assign', {
+  const token = await freshToken();
+  if (!token) { state.team.busy = false; return; }
+  const r = await proClient.teamManage(token, 'assign', {
     email,
     display_name: state.team.assignName.trim(),
     role: state.team.assignRole,
@@ -332,7 +388,9 @@ async function handleTeamAssign(e) {
 async function handleTeamRevoke(memberId) {
   if (!state.user || state.team.busy) return;
   state.team.busy = true; state.team.msg = null; render();
-  const r = await proClient.teamManage(state.user.token, 'revoke', { member_id: memberId });
+  const token = await freshToken();
+  if (!token) { state.team.busy = false; return; }
+  const r = await proClient.teamManage(token, 'revoke', { member_id: memberId });
   state.team.busy = false;
   if (!r.ok) {
     state.team.msg = { kind: 'error', key: r.error === 'network' ? 'err.network' : 'err.other' };
@@ -347,7 +405,9 @@ async function handleRoleToggle(member) {
   if (!state.user || state.team.busy) return;
   const nextRole = member.role === 'pic' ? 'viewer' : 'pic';
   state.team.busy = true; state.team.msg = null; render();
-  const r = await proClient.teamManage(state.user.token, 'set_role', { member_id: member.id, role: nextRole });
+  const token = await freshToken();
+  if (!token) { state.team.busy = false; return; }
+  const r = await proClient.teamManage(token, 'set_role', { member_id: member.id, role: nextRole });
   state.team.busy = false;
   if (!r.ok) {
     state.team.msg = { kind: 'error', key: r.error === 'network' ? 'err.network' : 'err.other' };
@@ -360,9 +420,14 @@ async function handleRoleToggle(member) {
 async function handleTeamInvitation(action, memberId) {
   if (!state.user || state.team.busy) return;
   state.team.busy = true; state.team.invMsg = null; render();
-  const r = await proClient.teamManage(state.user.token, action, { member_id: memberId });
+  const token = await freshToken();
+  if (!token) { state.team.busy = false; return; }
+  const r = await proClient.teamManage(token, action, { member_id: memberId });
   state.team.busy = false;
   if (!r.ok) {
+    if (r.error === 'badCode') {
+      clearSignedInState(); session.clear(); setMsg('error', 'err.expired'); render(); return;
+    }
     const key = r.error === 'inviteGone'
       ? 'team.errInviteGone'
       : r.error === 'network'
@@ -380,24 +445,11 @@ async function handleTeamInvitation(action, memberId) {
 }
 
 async function signOut() {
-  const tok = state.user?.token;
-  state.user = null;
-  state.profile = null;
-  state.pro.proUntil = null;
-  state.pro.payingPlan = null;
-  state.pro.msg = null;
-  state.pro.needsReviewOrders = [];
-  state.team.isSupervisor = false;
-  state.team.myTeam = null;
-  state.team.members = [];
-  state.team.assignedTeam = null;
-  state.team.invitations = [];
-  state.team.msg = null;
-  state.team.invMsg = null;
-  state.dash.enabled = false;
-  state.dash.experiments = [];
-  session.save(null); state.step = 'email'; state.email = ''; render();
-  if (tok) await auth.signOut(tok);
+  clearSignedInState();
+  state.step = 'email';
+  state.email = '';
+  render();
+  await session.signOut();
 }
 
 // ---- Billing Card (Individual Pro + Interactive Team Bundles) ----
@@ -903,7 +955,8 @@ function profileCard() {
       avatarEl(),
       h('div', null,
         h('h1', null, t('prof.title')),
-        h('p', null, t('in.as', { email: state.user.email })))),
+        h('p', null, t('in.as', { email: state.user.email })),
+        h('p', { class: 'muted small' }, t(state.user.ephemeral ? 'in.ephemeralActive' : 'in.sharedHint')))),
     h('div', { class: 'row' },
       h('a', { class: 'btn primary sm', href: '../app/' }, t('in.app')),
       h('button', { type: 'button', class: 'btn ghost sm', onclick: signOut }, t('btn.signout'))),
@@ -1132,11 +1185,33 @@ async function init() {
   if (fromLink) history.replaceState(null, '', location.pathname + location.search);
   if (fromLink?.token) {
     const r = await auth.getUser(fromLink.token);
-    if (r.ok) { state.user = { token: fromLink.token, email: r.user.email }; session.save(state.user); }
+    if (r.ok) {
+      state.user = session.save({ ...fromLink, email: r.user.email }, { ephemeral: state.ephemeral });
+      safe(() => sessionStorage.removeItem('rancob.akun.ephemeral'));
+    }
     else setMsg('error', r.error === 'network' ? 'err.network' : 'err.link');
   } else if (fromLink?.error) {
     setMsg('error', fromLink.error === 'link' ? 'err.link' : 'err.other');
   }
+  session.subscribe((next) => {
+    const wasSignedIn = Boolean(state.user);
+    if (!next) {
+      if (wasSignedIn) {
+        clearSignedInState();
+        render();
+      }
+      return;
+    }
+    const prevEmail = state.user?.email;
+    state.user = next;
+    if (!wasSignedIn || prevEmail !== next.email) {
+      state.profile = null;
+      render();
+      loadProfile();
+    } else {
+      render();
+    }
+  });
   render();
   loadProfile();
 }
