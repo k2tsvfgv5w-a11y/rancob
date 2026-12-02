@@ -4,24 +4,64 @@ import { createT } from './i18n.js';
 import { makeFmt, clear, h } from './dom.js';
 import * as M from './model.js';
 import { createViews } from './views.js';
+import { createCloudSync, CLOUD_META_KEY, CLOUD_PENDING_KEY } from './cloud-sync.js';
+import { createSessionStore } from '../../shared/session.js';
+import { SUPABASE_URL, SUPABASE_KEY } from '../../akun/config.js';
 
 const store = createStore();
+const session = createSessionStore({ url: SUPABASE_URL, key: SUPABASE_KEY });
+const cloud = createCloudSync({ url: SUPABASE_URL, key: SUPABASE_KEY, session });
 const guess = () => ((navigator.language || 'id').toLowerCase().startsWith('en') ? 'en' : 'id');
 let lang = store.state.lang ?? guess();
 const t = createT(() => lang);
 const app = document.getElementById('app');
 
+const cloudList = { loading: false, loaded: false, error: null, items: [] };
+
+async function refreshCloudList() {
+  if (!session.get()) {
+    cloudList.loading = false;
+    cloudList.loaded = false;
+    cloudList.error = null;
+    cloudList.items = [];
+    rerender();
+    return;
+  }
+  cloudList.loading = true;
+  cloudList.error = null;
+  rerender();
+  const r = await cloud.listDocuments();
+  cloudList.loading = false;
+  if (r.ok) {
+    cloudList.loaded = true;
+    cloudList.items = r.items;
+  } else {
+    cloudList.error = r.error;
+  }
+  rerender();
+}
+
 const ctx = {
-  core: null, info: null, store, t,
+  core: null, info: null, store, session, cloud, cloudList, t,
+  user: () => session.get(),
+  refreshCloudList,
   lang: () => lang,
   fmt: () => makeFmt(lang),
   go, rerender, say,
 };
 
+function paintAccount() {
+  const el = document.getElementById('topbar-account');
+  if (!el) return;
+  const u = session.get();
+  el.textContent = u?.email || t('nav.account');
+}
+
 function applyStatic() {
   document.documentElement.lang = lang;
   for (const el of document.querySelectorAll('[data-t]')) el.textContent = t(el.dataset.t);
   for (const el of document.querySelectorAll('[data-t-label]')) el.setAttribute('aria-label', t(el.dataset.tLabel));
+  paintAccount();
 }
 
 let toastTimer;
@@ -91,7 +131,22 @@ function boot() {
   // Another tab changed the data: take its version instead of overwriting it later.
   window.addEventListener('storage', (ev) => {
     if (ev.key === 'rancob.web.v1') { store.reload(); render(true); }
+    else if (ev.key === CLOUD_META_KEY || ev.key === CLOUD_PENDING_KEY) { cloud.reloadMeta(); render(true); }
   });
+  session.subscribe((next) => {
+    paintAccount();
+    if (next) refreshCloudList();
+    else {
+      cloudList.loading = false;
+      cloudList.loaded = false;
+      cloudList.error = null;
+      cloudList.items = [];
+      render(true);
+    }
+  });
+  if (session.get()) {
+    refreshCloudList();
+  }
   render(false);
 }
 
