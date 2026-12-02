@@ -522,7 +522,7 @@ export function createViews(ctx) {
         h('a', { class: 'kpi-box kpi-cta', href: '../akun/' },
           h('span', { class: 'kpi-k' }, t(acct?.email ? 'home.kpiSignedIn' : 'home.kpiAccount')),
           h('strong', { class: 'kpi-v kpi-v-sm' }, acct?.email || t('home.kpiAccountCta')),
-          h('span', { class: 'kpi-sub' }, acct?.email ? t('home.kpiManageAccount') : 'Pro · Tim 3/6/12 · Supervisor'))),
+          h('span', { class: 'kpi-sub' }, acct?.email ? t('home.kpiManageAccount') : t('home.kpiAccountSub')))),
 
       h('div', { class: 'dash-toolbar' },
         searchInput,
