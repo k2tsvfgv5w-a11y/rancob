@@ -1,0 +1,667 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <title>Validasi Statistik – Rancob</title>
+  <meta name="description" content="Verifikasi terbuka mesin statistik agri_core Rancob (Android &amp; Web) terhadap rumus buku teks Gomez &amp; Gomez, tabel Harter (1960), uji normalitas Shapiro-Wilk, dan skrip reproduksi R.">
+  <link rel="canonical" href="https://rancob.id/validasi.html">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Validasi Statistik – Rancob">
+  <meta property="og:description" content="Satu mesin hitung agri_core untuk Android dan Rancob Web: hasil ANOVA, DMRT, BNJ, BNT, dan Shapiro-Wilk dibandingkan langsung ke persamaan buku teks dan dilengkapi skrip R.">
+  <meta property="og:url" content="https://rancob.id/validasi.html">
+  <meta property="og:image" content="https://rancob.id/img/og-rancob.png">
+  <meta property="og:locale" content="id_ID">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="favicon.png">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="validasi.css">
+  <script type="module" src="validasi.js"></script>
+</head>
+<body>
+  <a class="skip" href="#isi">Langsung ke isi</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="./"><span class="logo"><svg viewBox="93 80 320 352" aria-hidden="true"><rect x="126.5" y="93.0" width="58" height="58" rx="12" fill="#FFFFFF"/><rect x="193.5" y="93.0" width="58" height="58" rx="12" fill="#BFE3C8"/><rect x="260.5" y="93.0" width="58" height="58" rx="12" fill="#FFFFFF"/><rect x="126.5" y="160.0" width="58" height="58" rx="12" fill="#FFFFFF"/><rect x="327.5" y="160.0" width="58" height="58" rx="12" fill="#F0B429"/><rect x="126.5" y="227.0" width="58" height="58" rx="12" fill="#FFFFFF"/><rect x="193.5" y="227.0" width="58" height="58" rx="12" fill="#FFFFFF"/><rect x="260.5" y="227.0" width="58" height="58" rx="12" fill="#FFFFFF"/><rect x="126.5" y="294.0" width="58" height="58" rx="12" fill="#FFFFFF"/><rect x="260.5" y="294.0" width="58" height="58" rx="12" fill="#BFE3C8"/><rect x="126.5" y="361.0" width="58" height="58" rx="12" fill="#FFFFFF"/><rect x="327.5" y="361.0" width="58" height="58" rx="12" fill="#FFFFFF"/></svg></span>Rancob</a>
+      <nav class="site-nav" aria-label="Menu utama"><a href="app/">Coba di web</a><a href="validasi.html" aria-current="page">Validasi</a><a href="penguji/">Uji tertutup</a><a href="paket.html">Paket</a><a href="akun/">Akun</a><a href="en.html" lang="en" hreflang="en">EN</a></nav>
+    </div>
+  </header>
+
+  <main id="isi" class="wrap">
+    <section class="val-hero" aria-labelledby="judul-validasi">
+      <p class="kicker">Validasi &amp; Transparansi Statistik</p>
+      <h1 id="judul-validasi">Angka ANOVA yang bisa diperiksa dan dibuktikan sendiri.</h1>
+      <p class="lead">Aplikasi Android dan <a href="app/">Rancob Web</a> menjalankan mesin hitung <code>agri_core</code> yang persis sama. Seluruh angka di halaman ini dihasilkan langsung dari bundel produksi <code>app/core.js</code> dan diuji silang terhadap persamaan buku teks agronomi serta tabel referensi terpublikasi.</p>
+
+      <nav class="val-toc" aria-label="Navigasi bagian validasi">
+        <a href="#mesin">Satu mesin <code>agri_core</code></a>
+        <a href="#ringkasan">Ringkasan verifikasi</a>
+        <a href="#kasus-1">Kasus 01 · RAK 1 Faktor</a>
+        <a href="#kasus-2">Kasus 02 · Faktorial RAK</a>
+        <a href="#kasus-3">Kasus 03 · Kalibrasi Harter &amp; BNT/DMRT/BNJ</a>
+        <a href="#referensi">Tabel referensi baku</a>
+      </nav>
+    </section>
+
+    <section aria-label="Identitas bundel mesin statistik yang diverifikasi">
+      <!--validasi:core-meta-->
+<div class="core-meta">
+  <div><span>Komitmen mesin <code>agri_core</code></span><strong><code>1ee3068</code></strong></div>
+  <div><span>Sidik jari SHA-256</span><strong><code>521b77fe4aacb9b5…</code></strong></div>
+  <div><span>Ukuran bundel Web</span><strong>100,6 KB (<code>app/core.js</code>)</strong></div>
+  <div><span>Pengecekan otomatis</span><strong>325 metrik lulus (Δ maks 1,4e-10)</strong></div>
+</div>
+<!--/validasi:core-meta-->
+    </section>
+
+    <section id="mesin" aria-labelledby="judul-mesin">
+      <h2 id="judul-mesin">Mengapa perhitungannya konsisten antara Android, Web, dan referensi R</h2>
+      <p class="lead">Rancob tidak menulis ulang rumus statistik di JavaScript secara terpisah. Semua jalur berjalan dari satu sumber yang dapat diaudit.</p>
+      <ol class="feature-pillars">
+        <li>
+          <span class="pillar-num">01</span>
+          <h3>Sumber tunggal <code>agri_core</code></h3>
+          <p>Paket Dart murni <code>agri_core</code> dikompilasi native di aplikasi Android dan dikompilasi ke <code>app/core.js</code> untuk Rancob Web. Skrip <code>tools/verify-core.mjs</code> membuktikan keduanya menghasilkan angka identik di Dart VM dan Node/browser.</p>
+        </li>
+        <li>
+          <span class="pillar-num">02</span>
+          <h3>Uji silang rumus baku independen</h3>
+          <p>Setiap rilis diverifikasi oleh <code>tools/validasi.mjs</code> tanpa meminjam fungsi internal <code>agri_core</code>: jumlah kuadrat memakai Faktor Koreksi <em>FK = G²/N</em> (Gomez &amp; Gomez, 1984), nilai <em>p</em> distribusi F dan <em>Studentized Range</em> dihitung lewat kuadratur numerik Gauss-Legendre, dan normalitas Shapiro-Wilk dihitung ulang menurut Royston (1995).</p>
+        </li>
+        <li>
+          <span class="pillar-num">03</span>
+          <h3>Skrip R siap salin untuk verifikasi mandiri</h3>
+          <p>Karena pengujian ini dijalankan pada lingkungan tanpa biner R terpasang, kami tidak mengeklaim hasil di bawah dieksekusi oleh R secara otomatis—sebagai gantinya, setiap studi uji menyertakan skrip R (<code>aov()</code>, <code>shapiro.test()</code>, dan <code>agricolae</code>) agar dosen pembimbing atau penelaah bisa membuktikannya langsung di R atau RStudio.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section id="ringkasan" aria-labelledby="judul-ringkasan">
+      <h2 id="judul-ringkasan">Ringkasan audit matematika otomatis</h2>
+      <p class="lead">Setiap metrik pada ketiga studi uji dan tabel baku di bawah diperiksa oleh skrip CI <code>node tools/validasi.mjs --check</code> terhadap <code>app/core.js</code>.</p>
+      <!--validasi:ringkasan-metrik-->
+<div class="table-scroll">
+  <table class="val-table">
+    <thead><tr><th scope="col">Komponen yang Diverifikasi</th><th scope="col">Pembanding Independen</th><th scope="col" class="num">Simpangan Maksimum</th><th scope="col">Status</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Jumlah Kuadrat (JK), Kuadrat Tengah (KT), F-hitung, KK%</th><td>Persamaan Faktor Koreksi (Gomez &amp; Gomez, 1984)</td><td class="num">1,36e-10</td><td><span class="sig-badge strong">Lulus</span></td></tr>
+      <tr><th scope="row">p-value Distribusi F &amp; Nilai Kritis F 5% / F 1% / t 5%</th><td>Kuadratur Gauss-Legendre PDF Beta + Tabel Baku</td><td class="num">8,92e-15 / 6,93e-4</td><td><span class="sig-badge strong">Lulus</span></td></tr>
+      <tr><th scope="row">Selisih Kritis DMRT, BNJ (Tukey), BNT &amp; Notasi Huruf</th><td>Kuadratur 2D Newman-Hartley + Tabel Harter (1960)</td><td class="num">1,79e-10</td><td><span class="sig-badge strong">Lulus</span></td></tr>
+      <tr><th scope="row">Normalitas Sisaan Shapiro-Wilk (W, p) &amp; Pencilan</th><td>Algoritma Royston (1992/1995) AS R94 independen</td><td class="num">5,98e-12</td><td><span class="sig-badge strong">Lulus</span></td></tr>
+    </tbody>
+  </table>
+</div>
+<!--/validasi:ringkasan-metrik-->
+    </section>
+
+    <section id="kasus-uji" aria-labelledby="judul-kasus">
+      <h2 id="judul-kasus">Studi uji agronomi lengkap</h2>
+      <p class="lead">Tiga kasus mencakup rancangan yang paling sering dipakai dalam skripsi dan riset lapangan agronomi: RAK satu faktor (identik dengan contoh tutorial Rancob Web), faktorial dua faktor RAK dengan interaksi nyata, dan uji pembandingan sensitivitas BNT, DMRT, serta BNJ pada <code>db<sub>galat</sub> = 12</code>.</p>
+
+      <!--validasi:kasus-1-->
+<article class="case-block" id="kasus-1">
+  <header class="case-head">
+    <h3>Kasus 01 · RAK 1 Faktor (Contoh Bawaan Rancob Web)</h3>
+    <p class="case-sub">Dosis nitrogen pada padi — Tinggi tanaman 14 HST (cm), 4 perlakuan × 4 kelompok (seed denah #4242)</p>
+    <p class="case-note">Dataset ini identik dengan tombol “Coba dengan contoh” di Rancob Web (app/). Anda dapat membukanya di browser dan membandingkan tiap angka.</p>
+  </header>
+  <h4>1. Data pengamatan per petak</h4>
+<div class="table-scroll">
+  <table class="val-table">
+    <thead><tr><th scope="col">Perlakuan</th><th scope="col" class="num">Kel. 1</th><th scope="col" class="num">Kel. 2</th><th scope="col" class="num">Kel. 3</th><th scope="col" class="num">Kel. 4</th><th scope="col" class="num">Rata-rata (cm)</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><strong>N0</strong> <span class="muted small">Tanpa N (kontrol)</span></th><td class="num">36,70</td><td class="num">39,00</td><td class="num">38,30</td><td class="num">39,70</td><td class="num strong-cell">38,425</td></tr>
+      <tr><th scope="row"><strong>N1</strong> <span class="muted small">60 kg N/ha</span></th><td class="num">41,30</td><td class="num">44,90</td><td class="num">44,10</td><td class="num">43,90</td><td class="num strong-cell">43,550</td></tr>
+      <tr><th scope="row"><strong>N2</strong> <span class="muted small">120 kg N/ha</span></th><td class="num">45,30</td><td class="num">47,30</td><td class="num">49,90</td><td class="num">50,10</td><td class="num strong-cell">48,150</td></tr>
+      <tr><th scope="row"><strong>N3</strong> <span class="muted small">180 kg N/ha</span></th><td class="num">47,20</td><td class="num">48,30</td><td class="num">50,00</td><td class="num">52,00</td><td class="num strong-cell">49,375</td></tr>
+    </tbody>
+  </table>
+</div>
+  <h4>2. Pemeriksaan asumsi sebelum ANOVA</h4>
+<div class="diag-strip">
+  <div><span class="diag-k">Normalitas Sisaan (Shapiro-Wilk)</span><strong>W = 0,9613 · p = 0,6864</strong><span class="diag-sub">Normal (p ≥ 0,05) · ΔW = 1,8e-13</span></div>
+  <div><span class="diag-k">Cek Pencilan (|t<sub>i</sub>| &gt; 3,0)</span><strong>0 pencilan terdeteksi</strong><span class="diag-sub">Maks |residu terstudentkan| = 2,07 (cm)</span></div>
+  <div><span class="diag-k">Status Verifikasi</span><strong>Identik (Δ &lt; 10<sup>−4</sup>)</strong><span class="diag-sub">Cocok antara <code>app/core.js</code> &amp; hitung independen</span></div>
+</div>
+  <h4>3. Tabel Sidik Ragam (ANOVA)</h4>
+<div class="table-scroll">
+  <table class="val-table">
+    <thead><tr><th scope="col">Sumber Keragaman</th><th scope="col" class="num">db</th><th scope="col" class="num">JK</th><th scope="col" class="num">KT</th><th scope="col" class="num">F-hitung</th><th scope="col" class="num">F 5%</th><th scope="col" class="num">F 1%</th><th scope="col" class="num">p-value</th></tr></thead>
+    <tbody>
+      <tr class="hi">
+        <th scope="row">Kelompok</th>
+        <td class="num">3</td>
+        <td class="num">31,8200</td>
+        <td class="num">10,6067</td>
+        <td class="num">10,248 <span class="sig-badge strong">** (p &lt; 0,01)</span></td>
+        <td class="num">3,863</td>
+        <td class="num">6,992</td>
+        <td class="num">0,0029</td>
+      </tr>
+      <tr class="hi">
+        <th scope="row">Perlakuan</th>
+        <td class="num">3</td>
+        <td class="num">297,3350</td>
+        <td class="num">99,1117</td>
+        <td class="num">95,760 <span class="sig-badge strong">** (p &lt; 0,01)</span></td>
+        <td class="num">3,863</td>
+        <td class="num">6,992</td>
+        <td class="num">3,79e-7</td>
+      </tr>
+      <tr>
+        <th scope="row">Galat</th>
+        <td class="num">9</td>
+        <td class="num">9,3150</td>
+        <td class="num">1,0350</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+      </tr>
+      <tr class="total-row">
+        <th scope="row">Total</th>
+        <td class="num">15</td>
+        <td class="num">338,4700</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p class="stat-foot">Rata-rata umum = <strong>44,875 cm</strong> · Koefisien Keragaman (KK) = <strong>2,27%</strong> · Uji F: ** sangat nyata (p &lt; 0,01), * nyata (p &lt; 0,05), tn tidak nyata.</p>
+  <h4>4. Perbandingan Uji Lanjut (BNT, DMRT, BNJ taraf 5%)</h4>
+<div class="table-scroll">
+  <table class="val-table">
+    <thead><tr><th scope="col">Perlakuan</th><th scope="col" class="num">Rata-rata (cm)</th><th scope="col">BNT 5% (LSD)</th><th scope="col">DMRT 5% (Duncan)</th><th scope="col">BNJ 5% (Tukey)</th></tr></thead>
+    <tbody>
+      <tr>
+        <th scope="row"><strong>N3</strong> <span class="muted small">180 kg N/ha</span></th>
+        <td class="num">49,375</td>
+        <td class="letters-cell">a</td>
+        <td class="letters-cell">a</td>
+        <td class="letters-cell">a</td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>N2</strong> <span class="muted small">120 kg N/ha</span></th>
+        <td class="num">48,150</td>
+        <td class="letters-cell">a</td>
+        <td class="letters-cell">a</td>
+        <td class="letters-cell">a</td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>N1</strong> <span class="muted small">60 kg N/ha</span></th>
+        <td class="num">43,550</td>
+        <td class="letters-cell">b</td>
+        <td class="letters-cell">b</td>
+        <td class="letters-cell">b</td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>N0</strong> <span class="muted small">Tanpa N (kontrol)</span></th>
+        <td class="num">38,425</td>
+        <td class="letters-cell">c</td>
+        <td class="letters-cell">c</td>
+        <td class="letters-cell">c</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p class="stat-foot">Nilai kritis α = 0,05: <strong>BNT = 1,6273 cm</strong> · <strong>BNJ = 2,2457 cm</strong> · <strong>DMRT</strong>: R<sub>2</sub> = 1,6273 · R<sub>3</sub> = 1,6985 · R<sub>4</sub> = 1,7395 cm. Angka pada kolom yang diikuti huruf yang sama tidak berbeda nyata.</p>
+  <h4>5. Reproduksi di R</h4>
+<div class="r-block">
+  <div class="r-head"><span>Skrip verifikasi R — Kasus 01 · RAK 1 Faktor (Contoh Bawaan Rancob Web)</span><button type="button" class="copy-r-btn" data-copy-target="r-kasus-1">Salin skrip R</button></div>
+  <pre id="r-kasus-1"><code># Jalankan di R (memerlukan paket CRAN: agricolae)
+df &lt;- data.frame(
+  kelompok  = factor(c(1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4)),
+  perlakuan = factor(c("N0", "N1", "N2", "N3", "N0", "N1", "N2", "N3", "N0", "N1", "N2", "N3", "N0", "N1", "N2", "N3"), levels = c("N0", "N1", "N2", "N3")),
+  nilai     = c(36.7, 41.3, 45.3, 47.2, 39, 44.9, 47.3, 48.3, 38.3, 44.1, 49.9, 50, 39.7, 43.9, 50.1, 52)
+)
+
+model &lt;- aov(nilai ~ kelompok + perlakuan, data = df)
+summary(model)
+s &lt;- summary(model)[[1]]
+kt_galat &lt;- s["Residuals", "Mean Sq"]
+kk &lt;- sqrt(kt_galat) / mean(df$nilai) * 100
+cat(sprintf("Rata-rata = %.3f | KK = %.2f%%\n", mean(df$nilai), kk))
+
+shapiro.test(residuals(model))
+
+library(agricolae)
+LSD.test(model, "perlakuan", alpha = 0.05, console = TRUE)
+duncan.test(model, "perlakuan", alpha = 0.05, console = TRUE)
+HSD.test(model, "perlakuan", alpha = 0.05, console = TRUE)</code></pre>
+</div>
+</article>
+<!--/validasi:kasus-1-->
+
+      <!--validasi:kasus-2-->
+<article class="case-block" id="kasus-2">
+  <header class="case-head">
+    <h3>Kasus 02 · Faktorial 2 Faktor RAK (Interaksi Nyata)</h3>
+    <p class="case-sub">Dosis Nitrogen (N0, N1, N2) × Varietas Padi (V1, V2) — Hasil gabah kering giling (t/ha), 4 kelompok</p>
+    <p class="case-note">V1 mulai melandai setelah N1 (5,45 vs 5,65 t/ha tidak berbeda nyata), sedangkan V2 terus naik tajam sampai N2 (7,15 t/ha) — menimbulkan interaksi N × V sangat nyata (p &lt; 0,001).</p>
+  </header>
+  <h4>1. Data pengamatan per petak</h4>
+<div class="table-scroll">
+  <table class="val-table">
+    <thead><tr><th scope="col">Kombinasi (N × V)</th><th scope="col" class="num">Kel. 1</th><th scope="col" class="num">Kel. 2</th><th scope="col" class="num">Kel. 3</th><th scope="col" class="num">Kel. 4</th><th scope="col" class="num">Rata-rata (t/ha)</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><strong>N0 × V1</strong> <span class="muted small">(0 kg N/ha, Varietas Standar)</span></th><td class="num">4,01</td><td class="num">4,51</td><td class="num">3,95</td><td class="num">4,13</td><td class="num strong-cell">4,150</td></tr>
+      <tr><th scope="row"><strong>N0 × V2</strong> <span class="muted small">(0 kg N/ha, Varietas Responsif N)</span></th><td class="num">4,41</td><td class="num">4,39</td><td class="num">3,93</td><td class="num">4,27</td><td class="num strong-cell">4,250</td></tr>
+      <tr><th scope="row"><strong>N1 × V1</strong> <span class="muted small">(100 kg N/ha, Varietas Standar)</span></th><td class="num">5,39</td><td class="num">5,99</td><td class="num">4,95</td><td class="num">5,47</td><td class="num strong-cell">5,450</td></tr>
+      <tr><th scope="row"><strong>N1 × V2</strong> <span class="muted small">(100 kg N/ha, Varietas Responsif N)</span></th><td class="num">6,06</td><td class="num">6,18</td><td class="num">5,41</td><td class="num">6,15</td><td class="num strong-cell">5,950</td></tr>
+      <tr><th scope="row"><strong>N2 × V1</strong> <span class="muted small">(200 kg N/ha, Varietas Standar)</span></th><td class="num">5,53</td><td class="num">6,03</td><td class="num">5,23</td><td class="num">5,81</td><td class="num strong-cell">5,650</td></tr>
+      <tr><th scope="row"><strong>N2 × V2</strong> <span class="muted small">(200 kg N/ha, Varietas Responsif N)</span></th><td class="num">7,20</td><td class="num">7,42</td><td class="num">6,85</td><td class="num">7,13</td><td class="num strong-cell">7,150</td></tr>
+    </tbody>
+  </table>
+</div>
+  <h4>2. Pemeriksaan asumsi sebelum ANOVA</h4>
+<div class="diag-strip">
+  <div><span class="diag-k">Normalitas Sisaan (Shapiro-Wilk)</span><strong>W = 0,9554 · p = 0,3526</strong><span class="diag-sub">Normal (p ≥ 0,05) · ΔW = 3,5e-13</span></div>
+  <div><span class="diag-k">Cek Pencilan (|t<sub>i</sub>| &gt; 3,0)</span><strong>0 pencilan terdeteksi</strong><span class="diag-sub">Maks |residu terstudentkan| = 2,19 (t/ha)</span></div>
+  <div><span class="diag-k">Status Verifikasi</span><strong>Identik (Δ &lt; 10<sup>−4</sup>)</strong><span class="diag-sub">Cocok antara <code>app/core.js</code> &amp; hitung independen</span></div>
+</div>
+  <h4>3. Tabel Sidik Ragam (ANOVA)</h4>
+<div class="table-scroll">
+  <table class="val-table">
+    <thead><tr><th scope="col">Sumber Keragaman</th><th scope="col" class="num">db</th><th scope="col" class="num">JK</th><th scope="col" class="num">KT</th><th scope="col" class="num">F-hitung</th><th scope="col" class="num">F 5%</th><th scope="col" class="num">F 1%</th><th scope="col" class="num">p-value</th></tr></thead>
+    <tbody>
+      <tr class="hi">
+        <th scope="row">Kelompok</th>
+        <td class="num">3</td>
+        <td class="num">1,5024</td>
+        <td class="num">0,5008</td>
+        <td class="num">24,711 <span class="sig-badge strong">** (p &lt; 0,01)</span></td>
+        <td class="num">3,287</td>
+        <td class="num">5,417</td>
+        <td class="num">4,69e-6</td>
+      </tr>
+      <tr class="hi">
+        <th scope="row">Faktor A (Dosis N)</th>
+        <td class="num">2</td>
+        <td class="num">20,2133</td>
+        <td class="num">10,1067</td>
+        <td class="num">498,684 <span class="sig-badge strong">** (p &lt; 0,01)</span></td>
+        <td class="num">3,682</td>
+        <td class="num">6,359</td>
+        <td class="num">1,91e-14</td>
+      </tr>
+      <tr class="hi">
+        <th scope="row">Faktor B (Varietas)</th>
+        <td class="num">1</td>
+        <td class="num">2,9400</td>
+        <td class="num">2,9400</td>
+        <td class="num">145,066 <span class="sig-badge strong">** (p &lt; 0,01)</span></td>
+        <td class="num">4,543</td>
+        <td class="num">8,683</td>
+        <td class="num">4,11e-9</td>
+      </tr>
+      <tr class="hi">
+        <th scope="row">Interaksi A × B</th>
+        <td class="num">2</td>
+        <td class="num">2,0800</td>
+        <td class="num">1,0400</td>
+        <td class="num">51,316 <span class="sig-badge strong">** (p &lt; 0,01)</span></td>
+        <td class="num">3,682</td>
+        <td class="num">6,359</td>
+        <td class="num">1,96e-7</td>
+      </tr>
+      <tr>
+        <th scope="row">Galat</th>
+        <td class="num">15</td>
+        <td class="num">0,3040</td>
+        <td class="num">0,0203</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+      </tr>
+      <tr class="total-row">
+        <th scope="row">Total</th>
+        <td class="num">23</td>
+        <td class="num">27,0397</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p class="stat-foot">Rata-rata umum = <strong>5,433 t/ha</strong> · Koefisien Keragaman (KK) = <strong>2,62%</strong> · Uji F: ** sangat nyata (p &lt; 0,01), * nyata (p &lt; 0,05), tn tidak nyata.</p>
+  <h4>4. Tabel Interaksi Dua Arah (N × V) &amp; Notasi Huruf</h4>
+<div class="table-scroll">
+  <table class="val-table">
+    <thead><tr><th scope="col">Dosis N \ Varietas</th><th scope="col" class="num">V1 (Varietas Standar)</th><th scope="col" class="num">V2 (Varietas Responsif N)</th><th scope="col" class="num">Rata-rata N</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><strong>N0</strong> <span class="muted small">0 kg N/ha</span></th><td class="num">4,15 <span class="lc">b</span><span class="uc">A</span></td><td class="num">4,25 <span class="lc">c</span><span class="uc">A</span></td><td class="num muted">4,200</td></tr>
+      <tr><th scope="row"><strong>N1</strong> <span class="muted small">100 kg N/ha</span></th><td class="num">5,45 <span class="lc">a</span><span class="uc">B</span></td><td class="num">5,95 <span class="lc">b</span><span class="uc">A</span></td><td class="num muted">5,700</td></tr>
+      <tr><th scope="row"><strong>N2</strong> <span class="muted small">200 kg N/ha</span></th><td class="num">5,65 <span class="lc">a</span><span class="uc">B</span></td><td class="num">7,15 <span class="lc">a</span><span class="uc">A</span></td><td class="num muted">6,400</td></tr>
+      <tr class="total-row"><th scope="row">Rata-rata V</th><td class="num muted">5,083</td><td class="num muted">5,783</td><td class="num">–</td></tr>
+    </tbody>
+  </table>
+</div>
+<p class="stat-foot"><strong>Huruf kecil</strong> membandingkan taraf N pada varietas yang sama (dalam kolom); <strong>HURUF BESAR</strong> membandingkan varietas pada taraf N yang sama (dalam baris), taraf α = 0,05. Pada contoh ini, BNT 5%, DMRT 5%, dan BNJ 5% menghasilkan notasi huruf identik.</p>
+<p class="stat-foot">Selisih kritis sel α = 0,05 (db = 15, SE<sub>sel</sub> = 0,0712): BNT = 0,2146 · DMRT<sub>N</sub> (R<sub>2</sub> = 0,2146, R<sub>3</sub> = 0,2249) · BNJ<sub>N (k=3)</sub> = 0,2615 · BNJ<sub>V (k=2)</sub> = 0,2146 t/ha. Galat baku efek utama: SE<sub>N</sub> = 0,0503, SE<sub>V</sub> = 0,0411. Efek utama DMRT 5%: N [N2: 6,400 (a) · N1: 5,700 (b) · N0: 4,200 (c)] · V [V2: 5,783 (a) · V1: 5,083 (b)].</p>
+  <h4>5. Reproduksi di R</h4>
+<div class="r-block">
+  <div class="r-head"><span>Skrip verifikasi R — Kasus 02 · Faktorial 2 Faktor RAK (Interaksi Nyata)</span><button type="button" class="copy-r-btn" data-copy-target="r-kasus-2">Salin skrip R</button></div>
+  <pre id="r-kasus-2"><code># Jalankan di R (memerlukan paket CRAN: agricolae)
+df &lt;- data.frame(
+  kelompok = factor(c(1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4)),
+  N = factor(c("N0", "N0", "N1", "N1", "N2", "N2", "N0", "N0", "N1", "N1", "N2", "N2", "N0", "N0", "N1", "N1", "N2", "N2", "N0", "N0", "N1", "N1", "N2", "N2"), levels = c("N0", "N1", "N2")),
+  V = factor(c("V1", "V2", "V1", "V2", "V1", "V2", "V1", "V2", "V1", "V2", "V1", "V2", "V1", "V2", "V1", "V2", "V1", "V2", "V1", "V2", "V1", "V2", "V1", "V2"), levels = c("V1", "V2")),
+  hasil = c(4.01, 4.41, 5.39, 6.06, 5.53, 7.2, 4.51, 4.39, 5.99, 6.18, 6.03, 7.42, 3.95, 3.93, 4.95, 5.41, 5.23, 6.85, 4.13, 4.27, 5.47, 6.15, 5.81, 7.13)
+)
+
+model &lt;- aov(hasil ~ kelompok + N * V, data = df)
+summary(model)
+s &lt;- summary(model)[[1]]
+kt_galat &lt;- s["Residuals", "Mean Sq"]
+db_galat &lt;- s["Residuals", "Df"]
+kk &lt;- sqrt(kt_galat) / mean(df$hasil) * 100
+cat(sprintf("Rata-rata = %.3f | KK = %.2f%%\n", mean(df$hasil), kk))
+
+shapiro.test(residuals(model))
+
+library(agricolae)
+# Ganti duncan.test dengan LSD.test atau HSD.test bila ingin mengecek BNT / BNJ
+# Efek sederhana: perbandingan N dalam tiap V (huruf kecil)
+for (v in levels(df$V)) {
+  cat("\n--- Perbandingan N pada", v, "---\n")
+  sub &lt;- subset(df, V == v)
+  duncan.test(sub$hasil, sub$N, DFerror = db_galat, MSerror = kt_galat, alpha = 0.05, console = TRUE)
+}
+# Efek sederhana: perbandingan V dalam tiap N (huruf besar)
+for (n in levels(df$N)) {
+  cat("\n--- Perbandingan V pada", n, "---\n")
+  sub &lt;- subset(df, N == n)
+  duncan.test(sub$hasil, sub$V, DFerror = db_galat, MSerror = kt_galat, alpha = 0.05, console = TRUE)
+}</code></pre>
+</div>
+</article>
+<!--/validasi:kasus-2-->
+
+      <!--validasi:kasus-3-->
+<article class="case-block" id="kasus-3">
+  <header class="case-head">
+    <h3>Kasus 03 · RAK 5 Perlakuan × 4 Kelompok (Kalibrasi Harter 1960 &amp; Beda BNT/DMRT/BNJ)</h3>
+    <p class="case-sub">Uji 5 formulasi pemupukan jagung pipilan kering (t/ha) dengan db perlakuan = 4 dan db galat = 12</p>
+    <p class="case-note">Pada db galat = 12 dan 5 perlakuan, nilai kritis uji lanjut menguji langsung tabel Harter (1960) p = 2..5, t(0,05; 12), dan F(4, 12), sekaligus memperlihatkan bagaimana BNT, DMRT, dan BNJ memisahkan rata-rata berdekatan secara berbeda.</p>
+  </header>
+  <h4>1. Data pengamatan per petak</h4>
+<div class="table-scroll">
+  <table class="val-table">
+    <thead><tr><th scope="col">Perlakuan</th><th scope="col" class="num">Kel. 1</th><th scope="col" class="num">Kel. 2</th><th scope="col" class="num">Kel. 3</th><th scope="col" class="num">Kel. 4</th><th scope="col" class="num">Rata-rata (t/ha)</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><strong>P1</strong> <span class="muted small">Kontrol tanpa pupuk</span></th><td class="num">4,95</td><td class="num">5,75</td><td class="num">4,55</td><td class="num">5,55</td><td class="num strong-cell">5,200</td></tr>
+      <tr><th scope="row"><strong>P2</strong> <span class="muted small">Formulasi dosis 50%</span></th><td class="num">6,23</td><td class="num">6,38</td><td class="num">5,63</td><td class="num">6,64</td><td class="num strong-cell">6,220</td></tr>
+      <tr><th scope="row"><strong>P3</strong> <span class="muted small">Formulasi dosis 75%</span></th><td class="num">5,99</td><td class="num">6,99</td><td class="num">5,89</td><td class="num">6,69</td><td class="num strong-cell">6,390</td></tr>
+      <tr><th scope="row"><strong>P4</strong> <span class="muted small">Formulasi rekomendasi 100%</span></th><td class="num">6,40</td><td class="num">7,05</td><td class="num">5,75</td><td class="num">7,00</td><td class="num strong-cell">6,550</td></tr>
+      <tr><th scope="row"><strong>P5</strong> <span class="muted small">Formulasi 100% + hayati</span></th><td class="num">7,13</td><td class="num">7,43</td><td class="num">6,43</td><td class="num">6,93</td><td class="num strong-cell">6,980</td></tr>
+    </tbody>
+  </table>
+</div>
+  <h4>2. Pemeriksaan asumsi sebelum ANOVA</h4>
+<div class="diag-strip">
+  <div><span class="diag-k">Normalitas Sisaan (Shapiro-Wilk)</span><strong>W = 0,9264 · p = 0,1315</strong><span class="diag-sub">Normal (p ≥ 0,05) · ΔW = 4,8e-14</span></div>
+  <div><span class="diag-k">Cek Pencilan (|t<sub>i</sub>| &gt; 3,0)</span><strong>0 pencilan terdeteksi</strong><span class="diag-sub">Maks |residu terstudentkan| = 2,59 (t/ha)</span></div>
+  <div><span class="diag-k">Status Verifikasi</span><strong>Identik (Δ &lt; 10<sup>−4</sup>)</strong><span class="diag-sub">Cocok antara <code>app/core.js</code> &amp; hitung independen</span></div>
+</div>
+  <h4>3. Tabel Sidik Ragam (ANOVA)</h4>
+<div class="table-scroll">
+  <table class="val-table">
+    <thead><tr><th scope="col">Sumber Keragaman</th><th scope="col" class="num">db</th><th scope="col" class="num">JK</th><th scope="col" class="num">KT</th><th scope="col" class="num">F-hitung</th><th scope="col" class="num">F 5%</th><th scope="col" class="num">F 1%</th><th scope="col" class="num">p-value</th></tr></thead>
+    <tbody>
+      <tr class="hi">
+        <th scope="row">Kelompok</th>
+        <td class="num">3</td>
+        <td class="num">3,4452</td>
+        <td class="num">1,1484</td>
+        <td class="num">26,504 <span class="sig-badge strong">** (p &lt; 0,01)</span></td>
+        <td class="num">3,490</td>
+        <td class="num">5,953</td>
+        <td class="num">1,40e-5</td>
+      </tr>
+      <tr class="hi">
+        <th scope="row">Perlakuan</th>
+        <td class="num">4</td>
+        <td class="num">6,9771</td>
+        <td class="num">1,7443</td>
+        <td class="num">40,256 <span class="sig-badge strong">** (p &lt; 0,01)</span></td>
+        <td class="num">3,259</td>
+        <td class="num">5,412</td>
+        <td class="num">7,33e-7</td>
+      </tr>
+      <tr>
+        <th scope="row">Galat</th>
+        <td class="num">12</td>
+        <td class="num">0,5200</td>
+        <td class="num">0,0433</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+      </tr>
+      <tr class="total-row">
+        <th scope="row">Total</th>
+        <td class="num">19</td>
+        <td class="num">10,9423</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+        <td class="num">–</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p class="stat-foot">Rata-rata umum = <strong>6,268 t/ha</strong> · Koefisien Keragaman (KK) = <strong>3,32%</strong> · Uji F: ** sangat nyata (p &lt; 0,01), * nyata (p &lt; 0,05), tn tidak nyata.</p>
+  <h4>4. Perbandingan Uji Lanjut (BNT, DMRT, BNJ taraf 5%)</h4>
+<div class="table-scroll">
+  <table class="val-table">
+    <thead><tr><th scope="col">Perlakuan</th><th scope="col" class="num">Rata-rata (t/ha)</th><th scope="col">BNT 5% (LSD)</th><th scope="col">DMRT 5% (Duncan)</th><th scope="col">BNJ 5% (Tukey)</th></tr></thead>
+    <tbody>
+      <tr>
+        <th scope="row"><strong>P5</strong> <span class="muted small">Formulasi 100% + hayati</span></th>
+        <td class="num">6,980</td>
+        <td class="letters-cell">a</td>
+        <td class="letters-cell">a</td>
+        <td class="letters-cell">a</td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>P4</strong> <span class="muted small">Formulasi rekomendasi 100%</span></th>
+        <td class="num">6,550</td>
+        <td class="letters-cell">b</td>
+        <td class="letters-cell">b</td>
+        <td class="letters-cell">ab</td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>P3</strong> <span class="muted small">Formulasi dosis 75%</span></th>
+        <td class="num">6,390</td>
+        <td class="letters-cell">bc</td>
+        <td class="letters-cell">b</td>
+        <td class="letters-cell">b</td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>P2</strong> <span class="muted small">Formulasi dosis 50%</span></th>
+        <td class="num">6,220</td>
+        <td class="letters-cell">c</td>
+        <td class="letters-cell">b</td>
+        <td class="letters-cell">b</td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>P1</strong> <span class="muted small">Kontrol tanpa pupuk</span></th>
+        <td class="num">5,200</td>
+        <td class="letters-cell">d</td>
+        <td class="letters-cell">c</td>
+        <td class="letters-cell">c</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p class="stat-foot">Nilai kritis α = 0,05: <strong>BNT = 0,3207 t/ha</strong> · <strong>BNJ = 0,4692 t/ha</strong> · <strong>DMRT</strong>: R<sub>2</sub> = 0,3207 · R<sub>3</sub> = 0,3357 · R<sub>4</sub> = 0,3448 · R<sub>5</sub> = 0,3508 t/ha. Angka pada kolom yang diikuti huruf yang sama tidak berbeda nyata.</p>
+  <h4>5. Reproduksi di R</h4>
+<div class="r-block">
+  <div class="r-head"><span>Skrip verifikasi R — Kasus 03 · RAK 5 Perlakuan × 4 Kelompok (Kalibrasi Harter 1960 &amp; Beda BNT/DMRT/BNJ)</span><button type="button" class="copy-r-btn" data-copy-target="r-kasus-3">Salin skrip R</button></div>
+  <pre id="r-kasus-3"><code># Jalankan di R (memerlukan paket CRAN: agricolae)
+df &lt;- data.frame(
+  kelompok  = factor(c(1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4)),
+  perlakuan = factor(c("P1", "P2", "P3", "P4", "P5", "P1", "P2", "P3", "P4", "P5", "P1", "P2", "P3", "P4", "P5", "P1", "P2", "P3", "P4", "P5"), levels = c("P1", "P2", "P3", "P4", "P5")),
+  nilai     = c(4.95, 6.23, 5.99, 6.4, 7.13, 5.75, 6.38, 6.99, 7.05, 7.43, 4.55, 5.63, 5.89, 5.75, 6.43, 5.55, 6.64, 6.69, 7, 6.93)
+)
+
+model &lt;- aov(nilai ~ kelompok + perlakuan, data = df)
+summary(model)
+s &lt;- summary(model)[[1]]
+kt_galat &lt;- s["Residuals", "Mean Sq"]
+kk &lt;- sqrt(kt_galat) / mean(df$nilai) * 100
+cat(sprintf("Rata-rata = %.3f | KK = %.2f%%\n", mean(df$nilai), kk))
+
+shapiro.test(residuals(model))
+
+library(agricolae)
+LSD.test(model, "perlakuan", alpha = 0.05, console = TRUE)
+duncan.test(model, "perlakuan", alpha = 0.05, console = TRUE)
+HSD.test(model, "perlakuan", alpha = 0.05, console = TRUE)</code></pre>
+</div>
+</article>
+<!--/validasi:kasus-3-->
+    </section>
+
+    <section id="referensi" aria-labelledby="judul-referensi">
+      <h2 id="judul-referensi">Kalibrasi terhadap tabel referensi statistik baku</h2>
+      <p class="lead">Nilai kritis distribusi <em>F</em>, <em>t</em>-Student, <em>Studentized Range</em> (Tukey BNJ), dan koefisien jarak nyata Duncan (Harter, 1960) diekstrak langsung dari keluaran <code>app/core.js</code> pada studi uji di atas dan dibandingkan ke tabel pustaka serta kuadratur numerik independen.</p>
+      <!--validasi:tabel-referensi-->
+<div class="table-scroll">
+  <table class="val-table">
+    <thead><tr><th scope="col">Parameter &amp; Sumber Tabel Baku</th><th scope="col" class="num">Tabel Baku</th><th scope="col" class="num"><code>app/core.js</code></th><th scope="col" class="num">Kuadratur Indep.</th><th scope="col" class="num">|Δ Tabel| (Δ Numerik)</th></tr></thead>
+    <tbody>
+      <tr>
+        <th scope="row"><strong>Duncan SSR (Harter, 1960) · α = 0,05, db = 12, p = 2</strong><br><span class="muted small">Harter (1960), Biometrics 16</span></th>
+        <td class="num">3,082</td>
+        <td class="num">3,0813</td>
+        <td class="num">3,0813</td>
+        <td class="num">0,0007 <span class="muted small">(kuadr. 8,1e-11)</span></td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>Duncan SSR (Harter, 1960) · α = 0,05, db = 12, p = 3</strong><br><span class="muted small">Harter (1960), Biometrics 16</span></th>
+        <td class="num">3,225</td>
+        <td class="num">3,2252</td>
+        <td class="num">3,2252</td>
+        <td class="num">0,0002 <span class="muted small">(kuadr. 4,2e-11)</span></td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>Duncan SSR (Harter, 1960) · α = 0,05, db = 12, p = 4</strong><br><span class="muted small">Harter (1960), Biometrics 16</span></th>
+        <td class="num">3,313</td>
+        <td class="num">3,3125</td>
+        <td class="num">3,3125</td>
+        <td class="num">0,0005 <span class="muted small">(kuadr. 4,9e-11)</span></td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>Duncan SSR (Harter, 1960) · α = 0,05, db = 12, p = 5</strong><br><span class="muted small">Harter (1960), Biometrics 16</span></th>
+        <td class="num">3,370</td>
+        <td class="num">3,3702</td>
+        <td class="num">3,3702</td>
+        <td class="num">0,0002 <span class="muted small">(kuadr. 4,7e-11)</span></td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>Tukey q (BNJ) · α = 0,05, k = 5, db = 12</strong><br><span class="muted small">Tabel Studentized Range (Gomez &amp; Gomez, 1984)</span></th>
+        <td class="num">4,508</td>
+        <td class="num">4,5077</td>
+        <td class="num">4,5077</td>
+        <td class="num">0,0003 <span class="muted small">(kuadr. 3,3e-11)</span></td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>Tukey q (BNJ) · α = 0,05, k = 4, db = 9</strong><br><span class="muted small">Tabel Studentized Range (Gomez &amp; Gomez, 1984)</span></th>
+        <td class="num">4,415</td>
+        <td class="num">4,4149</td>
+        <td class="num">4,4149</td>
+        <td class="num">0,0001 <span class="muted small">(kuadr. 1,3e-11)</span></td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>Student t dua arah (BNT) · α = 0,05, db = 12</strong><br><span class="muted small">Tabel Distribusi t (Gomez &amp; Gomez, 1984)</span></th>
+        <td class="num">2,179</td>
+        <td class="num">2,1788</td>
+        <td class="num">2,1788</td>
+        <td class="num">0,0002 <span class="muted small">(kuadr. 1,0e-12)</span></td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>Student t dua arah (BNT) · α = 0,05, db = 9</strong><br><span class="muted small">Tabel Distribusi t (Gomez &amp; Gomez, 1984)</span></th>
+        <td class="num">2,262</td>
+        <td class="num">2,2622</td>
+        <td class="num">2,2622</td>
+        <td class="num">0,0002 <span class="muted small">(kuadr. 4,9e-12)</span></td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>F-tabel α = 0,05 · db₁ = 4, db₂ = 12</strong><br><span class="muted small">Tabel Distribusi F (Gomez &amp; Gomez, 1984)</span></th>
+        <td class="num">3,259</td>
+        <td class="num">3,2592</td>
+        <td class="num">3,2592</td>
+        <td class="num">0,0002 <span class="muted small">(kuadr. 4,4e-12)</span></td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>F-tabel α = 0,01 · db₁ = 4, db₂ = 12</strong><br><span class="muted small">Tabel Distribusi F (Gomez &amp; Gomez, 1984)</span></th>
+        <td class="num">5,412</td>
+        <td class="num">5,4120</td>
+        <td class="num">5,4120</td>
+        <td class="num">0,0000 <span class="muted small">(kuadr. 3,1e-11)</span></td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>F-tabel α = 0,05 · db₁ = 3, db₂ = 9</strong><br><span class="muted small">Tabel Distribusi F (Gomez &amp; Gomez, 1984)</span></th>
+        <td class="num">3,863</td>
+        <td class="num">3,8625</td>
+        <td class="num">3,8625</td>
+        <td class="num">0,0005 <span class="muted small">(kuadr. 1,3e-11)</span></td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>F-tabel α = 0,01 · db₁ = 2, db₂ = 15</strong><br><span class="muted small">Tabel Distribusi F (Gomez &amp; Gomez, 1984)</span></th>
+        <td class="num">6,359</td>
+        <td class="num">6,3589</td>
+        <td class="num">6,3589</td>
+        <td class="num">0,0001 <span class="muted small">(kuadr. 2,2e-11)</span></td>
+      </tr>
+      <tr>
+        <th scope="row"><strong>Tukey q pada sel faktorial · α = 0,05, k = 3, db = 15</strong><br><span class="muted small">Tabel Studentized Range (Gomez &amp; Gomez, 1984)</span></th>
+        <td class="num">3,673</td>
+        <td class="num">3,6734</td>
+        <td class="num">3,6734</td>
+        <td class="num">0,0004 <span class="muted small">(kuadr. 1,9e-11)</span></td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<!--/validasi:tabel-referensi-->
+
+      <h3>Pustaka acuan metode</h3>
+      <ol class="ref-list">
+        <li><strong>Gomez, K. A., &amp; Gomez, A. A. (1984).</strong> <em>Statistical Procedures for Agricultural Research</em> (2nd ed.). John Wiley &amp; Sons. (Persamaan sidik ragam RAK, faktorial, KK%, BNT/LSD, DMRT, dan BNJ/Tukey).</li>
+        <li><strong>Harter, H. L. (1960).</strong> Critical values for Duncan's new multiple range test. <em>Biometrics</em>, 16(4), 671–685. (Tabel SSR Duncan terkalibrasi, mis. α = 0,05, db = 12, p = 2..5: 3,082; 3,225; 3,313; 3,370).</li>
+        <li><strong>Copenhaver, M. D., &amp; Holland, B. (1988).</strong> Computation of the distribution of the maximum studentized range statistic. <em>J. Stat. Comput. Simul.</em>, 30(1), 1–15. (Algoritma AS 190 / <code>ptukey</code> yang dipakai di R maupun <code>agri_core</code>).</li>
+        <li><strong>Royston, P. (1995).</strong> Remark AS R94: A remark on Algorithm AS 181: The W-test for normality. <em>Applied Statistics</em>, 44(4), 547–551. (Aproksimasi uji Shapiro-Wilk untuk 3 ≤ n ≤ 5000).</li>
+        <li><strong>de Mendiburu, F.</strong> Paket R <em>agricolae: Statistical Procedures for Agricultural Research</em> (CRAN) untuk fungsi pembanding <code>LSD.test</code>, <code>duncan.test</code>, dan <code>HSD.test</code>.</li>
+      </ol>
+    </section>
+
+    <section class="band" id="coba" aria-labelledby="judul-coba">
+      <h2 id="judul-coba">Uji langsung dengan data Anda sendiri</h2>
+      <p>Buka <a href="app/">Rancob Web</a> dan pilih <strong>“Coba dengan contoh”</strong> untuk mencocokkan Kasus 01 secara interaktif di browser, atau masukkan data pengamatan lapangan Anda di Android melalui uji tertutup Google Play.</p>
+      <div class="actions">
+        <a class="btn primary" href="app/">Coba di Rancob Web</a>
+        <a class="btn ghost" href="penguji/">Ikut Uji Tertutup Android</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div class="cols"><a href="app/">Rancob Web</a><a href="validasi.html">Validasi</a><a href="penguji/">Uji tertutup &amp; masukan</a><a href="https://wa.me/6281776810138" target="_blank" rel="noopener">Laporkan bug (WA)</a><a href="paket.html">Paket</a><a href="faq.html">FAQ</a><a href="kontak.html">Kontak</a><a href="privasi.html">Kebijakan privasi</a><a href="syarat.html">Syarat penggunaan</a><a href="hapus-data.html">Hapus data</a><a href="en.html" lang="en">English</a></div>
+      <p>© 2026 Rancob · Dikembangkan oleh Agronominion · <a href="mailto:rancob@agronominion.com">rancob@agronominion.com</a> · <a href="https://wa.me/6281776810138" target="_blank" rel="noopener">WA +62 817-7681-0138</a></p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -133,7 +133,7 @@ function table(lang) {
   const rows = [
     [s.proRowActive, esc(freeLimit), esc(s.unlimited)],
     [s.proRowCore, yes, yes],
-    [s.proRowSync, no, yes],
+    [s.proRowSync, esc(freeLimit), esc(s.unlimited)],
     [s.proRowCollab, no, yes],
   ];
   return [

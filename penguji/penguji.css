@@ -16,6 +16,27 @@
   font-size: 14px;
 }
 
+.reward-strip {
+  margin-top: 18px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  border-radius: 12px;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.reward-strip strong {
+  color: var(--primary);
+}
+.reward-strip p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
 .progress-box {
   margin-top: 22px;
   background: var(--surface);
@@ -217,36 +238,43 @@
 }
 
 .help-section {
-  margin-top: 32px;
+  margin-top: 36px;
 }
 .help-section h2 {
-  font-size: 18px;
+  font-size: 19px;
   margin: 0 0 6px;
+}
+.feedback-channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: center;
+  margin-top: 14px;
 }
 .mail-row {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  margin-top: 12px;
 }
 .mail-row code {
   font-size: 15px;
   background: var(--bg);
   border: 1px solid var(--border);
-  padding: 5px 10px;
-  border-radius: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
   user-select: all;
 }
 .copy-btn {
   font: inherit;
   font-size: 14px;
+  font-weight: 600;
   background: var(--surface);
   border: 1px solid var(--border);
   color: var(--text);
-  border-radius: 8px;
-  padding: 6px 12px;
-  min-height: 38px;
+  border-radius: 10px;
+  padding: 8px 14px;
+  min-height: 46px;
   cursor: pointer;
 }
 .copy-btn:hover {

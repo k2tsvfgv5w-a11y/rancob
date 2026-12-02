@@ -4,11 +4,53 @@ import { h, append, clear, download, slug } from './dom.js';
 
 const TESTS = ['dmrt', 'tukey', 'lsd'];
 const NEW_ROW = () => ({ code: '', description: '' });
+export const BETA_CTA_KEY = 'rancob_web_beta_cta_dismissed';
 
 export function createViews(ctx) {
   const { core, store, t } = ctx;
   const fmt = () => ctx.fmt();
   const sels = new Map(); // per-experiment UI selection (session, parameter, test, alpha, factorial view)
+  let betaCtaDismissedMem = false;
+
+  function betaStorage() {
+    if ('storage' in ctx) return ctx.storage;
+    try { return globalThis.localStorage ?? null; } catch { return null; }
+  }
+
+  function isBetaCtaDismissed() {
+    if (betaCtaDismissedMem) return true;
+    try {
+      return betaStorage()?.getItem(BETA_CTA_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  function dismissBetaCta() {
+    betaCtaDismissedMem = true;
+    try {
+      betaStorage()?.setItem(BETA_CTA_KEY, '1');
+    } catch { /* storage unavailable: keep dismissed in session memory */ }
+    ctx.rerender();
+  }
+
+  function betaCallout(where) {
+    if (isBetaCtaDismissed()) return null;
+    const titleKey = where === 'analysis' ? 'betaCta.analysisTitle' : 'betaCta.layoutTitle';
+    return h('aside', { class: 'beta-callout', 'data-beta-cta': where, 'aria-label': t('betaCta.kicker') },
+      h('div', { class: 'beta-callout-body' },
+        h('p', { class: 'beta-callout-kicker' }, t('betaCta.kicker')),
+        h('strong', { class: 'beta-callout-title' }, t(titleKey)),
+        h('p', { class: 'beta-callout-text' }, t('betaCta.body'))),
+      h('div', { class: 'beta-callout-actions' },
+        h('a', { class: 'btn primary beta-callout-btn', href: '../penguji/' }, t('betaCta.action')),
+        h('button', {
+          type: 'button',
+          class: 'beta-callout-dismiss',
+          'aria-label': t('betaCta.dismissAria'),
+          onclick: dismissBetaCta,
+        }, '× ', t('betaCta.dismiss'))));
+  }
 
   // ---------------------------------------------------------------- shared
 
@@ -369,6 +411,7 @@ export function createViews(ctx) {
           ctx.rerender();
         } }, t('layout.reshuffle'))),
       locked && !e.archived ? h('p', { class: 'muted small' }, t('layout.reshuffleLocked')) : null,
+      e.plots.length > 0 ? betaCallout('layout') : null,
       h('h2', {}, t('layout.treatments')),
       tableWrap(h('table', { class: 'plain' },
         h('thead', {}, h('tr', {}, h('th', {}, t('layout.treatment')), h('th', {}, ''))),
@@ -673,7 +716,8 @@ export function createViews(ctx) {
     out.push(h('h3', {}, t('anova.title')), r.kind === 'single' ? singleResults(e, r, s, p) : factorialResults(e, r, s, p),
       h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: async () => {
         try { await navigator.clipboard.writeText(resultText(e, r, s, p)); ctx.say(t('result.copied')); } catch { ctx.say(t('result.copyFail'), true); }
-      } }, t('result.copy'))));
+      } }, t('result.copy'))),
+      betaCallout('analysis'));
     return h('div', {}, out);
   }
 

@@ -11,6 +11,7 @@
   <meta property="og:url" content="https://rancob.id/en.html">
   <meta property="og:image" content="https://rancob.id/img/og-rancob.png">
   <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://rancob.id/en.html">
   <link rel="alternate" hreflang="id" href="https://rancob.id/">
   <link rel="icon" href="favicon.png">
   <link rel="stylesheet" href="style.css">
@@ -20,31 +21,65 @@
   <header class="site-header">
     <div class="wrap">
       <a class="brand" href="./"><span class="logo"><svg viewBox="93 80 320 352" aria-hidden="true"><rect x="126.5" y="93.0" width="58" height="58" rx="12" fill="#FFFFFF"/><rect x="193.5" y="93.0" width="58" height="58" rx="12" fill="#BFE3C8"/><rect x="260.5" y="93.0" width="58" height="58" rx="12" fill="#FFFFFF"/><rect x="126.5" y="160.0" width="58" height="58" rx="12" fill="#FFFFFF"/><rect x="327.5" y="160.0" width="58" height="58" rx="12" fill="#F0B429"/><rect x="126.5" y="227.0" width="58" height="58" rx="12" fill="#FFFFFF"/><rect x="193.5" y="227.0" width="58" height="58" rx="12" fill="#FFFFFF"/><rect x="260.5" y="227.0" width="58" height="58" rx="12" fill="#FFFFFF"/><rect x="126.5" y="294.0" width="58" height="58" rx="12" fill="#FFFFFF"/><rect x="260.5" y="294.0" width="58" height="58" rx="12" fill="#BFE3C8"/><rect x="126.5" y="361.0" width="58" height="58" rx="12" fill="#FFFFFF"/><rect x="327.5" y="361.0" width="58" height="58" rx="12" fill="#FFFFFF"/></svg></span>Rancob</a>
-      <nav class="site-nav" aria-label="Main menu"><a href="#features">Features</a><a href="app/">Web app</a><a href="akun/">Account</a><a href="#plans">Plans</a><a href="#h-contact">Contact</a><a href="./" lang="id" hreflang="id">Bahasa Indonesia</a></nav>
+      <nav class="site-nav" aria-label="Main menu"><a href="#features">Features</a><a href="validasi.html">Validation</a><a href="app/">Web app</a><a href="penguji/">Closed beta</a><a href="#plans">Plans</a><a href="akun/">Account</a><a href="./" lang="id" hreflang="id">Bahasa Indonesia</a></nav>
     </div>
   </header>
   <main id="isi" class="wrap">
-    <section class="hero" style="grid-template-columns:1fr">
+    <section class="hero single">
       <div>
-        <span class="pill accent">Coming to Google Play · in closed testing</span>
-        <h1>Field experiments, tidy from design to analysis.</h1>
-        <p class="lead">Rancob is an Android app for agronomy students and researchers. Generate a randomized plot layout, record observations in the field without signal, check your data, and get ANOVA with mean-separation letters ready for your report. The app is available in Indonesian and English.</p>
+        <span class="pill accent">Google Play closed beta · agronomy field companion</span>
+        <h1>Your field trial companion, from plot map to report-ready ANOVA.</h1>
+        <p class="lead">Rancob pairs an offline-first Android field companion with a browser workspace for agronomy students and researchers: generate randomized CRD, RCBD, or factorial layouts, walk straight into the field, paddy, or greenhouse without signal to log per-plot and sample observations, symptom photos, and field activities — then screen missing data, outliers, and Shapiro-Wilk normality before computing ANOVA &amp; Duncan/Tukey/LSD letter notation without retyping damp paper sheets into Excel.</p>
+        <div class="actions">
+          <a class="btn primary" href="penguji/">Join Android beta</a>
+          <a class="btn ghost" href="app/">Try in browser</a>
+        </div>
+        <p class="small hero-perk"><strong>Early Adopter appreciation:</strong> active 14-day beta testers receive <strong>6 months of Rancob Pro free</strong> · App &amp; web workspace available in Indonesian and English.</p>
       </div>
     </section>
 
+    <section aria-labelledby="how-it-works">
+      <h2 id="how-it-works">From plot layout to report without retyping paper notes into Excel</h2>
+      <p class="lead">Keep the entire trial workflow in one reproducible loop instead of juggling clipboards, spreadsheets, and desktop stats packages at the end of the season.</p>
+      <ol class="steps">
+        <li><strong>Randomize plots</strong><span>Build CRD, RCBD, or 2–3 factor layouts on your phone or browser. Seed-reproducible plot maps lock automatically once observations begin.</span></li>
+        <li><strong>Record offline in the field</strong><span>Carry your phone into the field, paddy, or greenhouse without internet — enter per-plot &amp; sub-sample values by DAP, attach symptom photos, and log field activities on the spot.</span></li>
+        <li><strong>Screen before computing</strong><span>Automatically flag missing plots, studentized residual outliers, and Shapiro-Wilk normality before running variance tables.</span></li>
+        <li><strong>Thesis- &amp; report-ready ANOVA</strong><span>Get full ANOVA tables, CV%, two-way factorial interaction tables, and Duncan (DMRT), Tukey (HSD), or LSD letters at 5% &amp; 1% — ready to cite or export to CSV.</span></li>
+      </ol>
+    </section>
+
+    <section aria-labelledby="who">
+      <h2 id="who">Who it is for</h2>
+      <p class="lead">Built for anyone running crop trials who wants clean field records from Day 1 rather than transcribing handwritten sheets late at night.</p>
+      <ul class="who">
+        <li><strong>Undergraduate &amp; graduate students</strong> running agronomy, horticulture, breeding, soil science, or crop protection thesis trials.</li>
+        <li><strong>Thesis supervisors</strong> who want plot-level DAP records, symptom photos, and field logs organized and auditable from the field.</li>
+        <li><strong>University, institute &amp; R&amp;D researchers</strong> managing multiple field or greenhouse experiments across a growing season.</li>
+        <li><strong>Extension officers &amp; field agronomists</strong> tracking variety strip trials, fertilizer demos, and pre-harvest intervals offline.</li>
+      </ul>
+    </section>
+
     <section aria-labelledby="features">
-      <h2 id="features">Features</h2>
-      <div class="grid">
-        <div class="card"><h3>Randomized layouts</h3><p>Completely randomized (CRD) and randomized complete block (RCBD) designs, reproducible from a stored seed.</p></div>
-        <div class="card"><h3>Factorials</h3><p>Two or three factors, with every main effect and interaction up to A×B×C.</p></div>
-        <div class="card"><h3>Schedules by DAP</h3><p>Each parameter has its own schedule in days after planting; sessions are built automatically.</p></div>
-        <div class="card"><h3>Offline recording</h3><p>Per plot and per sample, with photos and notes, all stored on the phone.</p></div>
-        <div class="card"><h3>Data checks</h3><p>Missing values, outliers and Shapiro-Wilk normality of residuals before analysis.</p></div>
-        <div class="card"><h3>ANOVA and post-hoc tests</h3><p>Duncan (DMRT), Tukey (HSD) and LSD at 5% or 1%, with letter notation.</p></div>
-        <div class="card"><h3>Field journal</h3><p>Land preparation, planting, treatments, fertilizing, spraying and harvest, with a pre-harvest interval warning.</p></div>
-        <div class="card"><h3>Export and backup</h3><p>CSV export, and ZIP backups with photos to move an experiment to another phone.</p></div>
-        <div class="card"><h3>Sync and collaboration <span class="soon">soon</span></h3><p>With Pro: sync across devices and invite viewers or editors. Collaborators join free.</p></div>
-      </div>
+      <h2 id="features">Core capabilities</h2>
+      <p class="lead">One statistical engine (<code>agri_core</code>) running identically offline on Android and locally in Rancob Web · <a href="validasi.html">See statistical validation &amp; R scripts →</a></p>
+      <ol class="feature-pillars">
+        <li>
+          <span class="pillar-num">01</span>
+          <h3>ANOVA, 2–3 Factorials &amp; Mean Separation</h3>
+          <p>Compute CRD, RCBD, and interactions up to A×B×C with two-way interaction tables, outlier screening, Shapiro-Wilk normality, and Duncan (DMRT), Tukey (HSD), or LSD letter notation at 5% or 1%.</p>
+        </li>
+        <li>
+          <span class="pillar-num">02</span>
+          <h3>Per-Plot Offline Entry, Table Mode &amp; CSV Import</h3>
+          <p>Record directly in the field without signal (sub-samples averaged automatically per plot), type in bulk via table mode, or import completed CSV trial sheets.</p>
+        </li>
+        <li>
+          <span class="pillar-num">03</span>
+          <h3>Schedules, Field Journal, Sync &amp; Collaboration</h3>
+          <p>Auto-generated DAP schedules, agronomic activity logs with pre-harvest interval (PHI) warnings, plot photos, derived formulas, ZIP/CSV exports, plus cloud sync (<!--paket:batas-gratis-->1<!--/paket:batas-gratis--> experiment free with an account; unlimited sync &amp; free collaborators on Pro).</p>
+        </li>
+      </ol>
     </section>
 
     <section aria-labelledby="h-web">
@@ -62,8 +97,8 @@
   <tbody>
     <tr><th scope="row">Active experiments</th><td>1</td><td class="pro">Unlimited</td></tr>
     <tr><th scope="row">Analysis, schedules, activities, photos, export</th><td><span class="yes" aria-label="ya">✓</span></td><td class="pro"><span class="yes" aria-label="ya">✓</span></td></tr>
-    <tr><th scope="row">Cloud sync (experiments)</th><td><span class="no" aria-label="tidak">–</span></td><td class="pro"><span class="yes" aria-label="ya">✓</span></td></tr>
-    <tr><th scope="row">Collaborators <span class="soon">soon</span></th><td><span class="no" aria-label="tidak">–</span></td><td class="pro"><span class="yes" aria-label="ya">✓</span></td></tr>
+    <tr><th scope="row">Cloud sync (experiments)</th><td>1</td><td class="pro">Unlimited</td></tr>
+    <tr><th scope="row">Collaborators</th><td><span class="no" aria-label="tidak">–</span></td><td class="pro"><span class="yes" aria-label="ya">✓</span></td></tr>
   </tbody>
 </table>
 <!--/paket:tabel-en-->
@@ -76,24 +111,33 @@
       <p class="small muted"><!--paket:ketentuan-en-->The subscription renews automatically at the price shown until you cancel. Cancel any time in Google Play, at least 24 hours before the period ends. The free trial is for new subscribers only. Unless you cancel before it ends, the paid subscription starts automatically.<!--/paket:ketentuan-en--></p>
       <p class="small"><strong>Buy on the web:</strong> IDR 89,000 per semester or IDR 149,000 per year, paid once with QRIS, e-wallet or bank transfer (Virtual Account) through Midtrans, <strong>with no automatic renewal</strong>. Sign in at <a href="akun/">rancob.id/akun</a> with the email you use in the app. Pro features (unlimited active experiments, sync, collaboration) work in the <strong>Android app</strong>, which is still in closed testing on Google Play; they do not apply to Rancob Web. For payment problems or refund requests write to <a href="mailto:rancob@agronominion.com?subject=Rancob%20Pro%20payment">rancob@agronominion.com</a>; we review each request. Purchases on the web do not go through Google Play and need no cancellation.</p>
       <div class="grid two">
-        <div class="card"><h3>Free</h3><p><!--paket:batas-isi-en-->Archive a finished experiment to start a new one. Archived experiments can still be opened, analyzed and exported.<!--/paket:batas-isi-en--></p></div>
+        <div class="card"><h3>Free</h3><p><!--paket:batas-isi-en-->Archive a finished experiment to start a new one. Archived experiments can still be opened, analyzed and exported.<!--/paket:batas-isi-en--> Includes cloud sync for <!--paket:batas-gratis-->1<!--/paket:batas-gratis--> experiment if you sign in with an account.</p></div>
         <div class="card"><h3>Pro</h3><p><!--paket:pro-untuk-en-->For researchers running several trials and field teams.<!--/paket:pro-untuk-en--> Open <strong>Profile → See Pro</strong> in the app. New subscribers get a <!--paket:uji-coba-pekan-->2<!--/paket:uji-coba-pekan-->-week free trial.</p></div>
-        <div class="card"><h3>Collaboration <span class="soon">soon</span></h3><p><!--paket:undang-en-->Only the Pro plan can invite collaborators. People you invite join for free and are never charged.<!--/paket:undang-en--> Up to <!--paket:maks-anggota-->5<!--/paket:maks-anggota--> members per experiment. If the owner's Pro ends, editors can keep adding data for <!--paket:tenggang-kolaborasi-->90<!--/paket:tenggang-kolaborasi--> days before the experiment becomes read-only for them.</p></div>
+        <div class="card"><h3>Collaboration</h3><p><!--paket:undang-en-->Only the Pro plan can invite collaborators. People you invite join for free and are never charged.<!--/paket:undang-en--> Up to <!--paket:maks-anggota-->5<!--/paket:maks-anggota--> members per experiment. If the owner's Pro ends, editors can keep adding data for <!--paket:tenggang-kolaborasi-->90<!--/paket:tenggang-kolaborasi--> days before the experiment becomes read-only for them.</p></div>
               </div>
       <p class="soon-line"><strong>Rancob Team</strong> for organizations <span class="soon">coming soon</span></p>
       <div class="card soft"><!--paket:data-aman-en-->Your data is never locked. If the subscription ends, every experiment can still be opened, analyzed and exported.<!--/paket:data-aman-en--></div>
     </section>
 
+    <section class="band" aria-labelledby="h-beta-cta">
+      <h2 id="h-beta-cta">Join the Android closed beta — get 6 months of Rancob Pro free</h2>
+      <p>Help us field-test Rancob for 14 days on Google Play before public release. Testers who complete the 14-day test and short Day 7 &amp; Day 14 check-ins receive <strong>6 months of Rancob Pro free</strong> on the same Google account (onboarding page in Indonesian).</p>
+      <div class="actions">
+        <a class="btn primary" href="penguji/">Join Android beta</a>
+        <a class="btn ghost" href="app/">Try Rancob Web first</a>
+      </div>
+    </section>
+
     <section aria-labelledby="h-contact">
-      <h2 id="h-contact">Contact and legal</h2>
-      <p>Developed by Nazri Hasanulfuad · <a href="mailto:rancob@agronominion.com">rancob@agronominion.com</a></p>
+      <h2 id="h-contact">Contact, feedback and legal</h2>
+      <p>Developed by Agronominion · Email <a href="mailto:rancob@agronominion.com">rancob@agronominion.com</a> · Fast beta bug reports &amp; feedback via <a href="https://wa.me/6281776810138" target="_blank" rel="noopener">WhatsApp +62 817-7681-0138</a></p>
       <p><a href="privasi.html#english">Privacy policy</a> · <a href="syarat.html#english">Terms of use</a> · <a href="hapus-data.html#english">Deleting your data</a></p>
     </section>
   </main>
   <footer>
     <div class="wrap">
-      <div class="cols"><a href="app/">Rancob Web</a><a href="privasi.html#english">Privacy policy</a><a href="syarat.html#english">Terms of use</a><a href="hapus-data.html#english">Delete data</a><a href="./" lang="id">Bahasa Indonesia</a></div>
-      <p>© 2026 Rancob · Developed by Nazri Hasanulfuad · <a href="mailto:rancob@agronominion.com">rancob@agronominion.com</a></p>
+      <div class="cols"><a href="app/">Rancob Web</a><a href="validasi.html">Validation</a><a href="penguji/">Closed beta &amp; feedback</a><a href="https://wa.me/6281776810138" target="_blank" rel="noopener">Report a bug (WA)</a><a href="privasi.html#english">Privacy policy</a><a href="syarat.html#english">Terms of use</a><a href="hapus-data.html#english">Delete data</a><a href="./" lang="id">Bahasa Indonesia</a></div>
+      <p>© 2026 Rancob · Developed by Agronominion · <a href="mailto:rancob@agronominion.com">rancob@agronominion.com</a> · <a href="https://wa.me/6281776810138" target="_blank" rel="noopener">WA +62 817-7681-0138</a></p>
     </div>
   </footer>
 </body>

@@ -280,5 +280,84 @@ table.entry tbody tr:nth-child(even) { background: color-mix(in srgb, var(--prim
 .plainlist li { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .add-session { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; padding: 12px 14px; border: 1px dashed var(--border); border-radius: 12px; }
 .add-session input[type="text"] { width: 80px; }
+
+/* Contextual Android Closed Beta Callout (editorial hairline + left rule, zero gradient/glow) */
+.beta-callout {
+  margin: 22px 0 8px;
+  padding: 16px 18px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  border-radius: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 20px;
+}
+.beta-callout-body {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.beta-callout-kicker {
+  margin: 0 0 3px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+.beta-callout-title {
+  display: block;
+  font-size: 16px;
+  line-height: 1.35;
+  color: var(--text);
+  margin: 0 0 4px;
+}
+.beta-callout-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.beta-callout-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.beta-callout-btn {
+  min-height: 46px;
+  padding: 10px 16px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.beta-callout-dismiss {
+  appearance: none;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+  min-height: 46px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.beta-callout-dismiss:hover {
+  border-color: var(--primary);
+  color: var(--text);
+  background: var(--bg);
+}
+@media (max-width: 480px) {
+  .beta-callout { padding: 14px; }
+  .beta-callout-actions { width: 100%; }
+  .beta-callout-btn { flex: 1 1 auto; }
+}
+
 @media (max-width: 480px) { table.denah td { min-width: 52px; height: 56px; } }
-@media print { .site-header, .app-sidebar, .app-topbar, .canvas-foot, footer, .tabs, .actions, .toast, .beta { display: none !important; } .webapp-shell { display: block; } .app-canvas { padding: 0; max-width: none; } body { background: #fff; } }
+@media print { .site-header, .app-sidebar, .app-topbar, .canvas-foot, footer, .tabs, .actions, .toast, .beta, .beta-callout { display: none !important; } .webapp-shell { display: block; } .app-canvas { padding: 0; max-width: none; } body { background: #fff; } }
