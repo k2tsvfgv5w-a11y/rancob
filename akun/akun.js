@@ -6,7 +6,10 @@ import { h, append, clear } from '../app/js/dom.js';
 import { createAuth, validEmail, validCode, cleanEmail, cleanCode, parseAuthHash } from './auth.js';
 import {
   createProClient,
+  formatPaymentMethod,
+  getOrderPlanLabel,
   isProActive,
+  isTrustedMidtransUrl,
   TEAM_TIERS,
   TEAM_ADDON_PRICE,
   prorateAddonSeatIdr,
@@ -75,6 +78,11 @@ const state = {
     query: '',
     filter: 'active', // 'active' | 'done' | 'archive' | 'all'
     view: 'pic',      // 'pic' | 'compact'
+  },
+  orders: {
+    loading: false,
+    list: [],
+    activeReceipt: null,
   },
 };
 let timer = null;
@@ -216,6 +224,9 @@ function clearSignedInState() {
   state.team.invMsg = null;
   state.dash.enabled = false;
   state.dash.experiments = [];
+  state.orders.loading = false;
+  state.orders.list = [];
+  state.orders.activeReceipt = null;
 }
 
 async function freshToken() {
@@ -250,6 +261,7 @@ async function loadPro() {
   const token = await freshToken();
   if (!token) return;
   state.pro.loading = true;
+  state.orders.loading = true;
   render();
   const synced = await proClient.syncOrders(token);
   if (synced.ok) {
@@ -259,8 +271,16 @@ async function loadPro() {
     const r = await proClient.getEntitlement(token);
     if (r.ok) state.pro.proUntil = r.proUntil;
   }
+  const ordersRes = await proClient.listOrders(token);
+  if (ordersRes.ok) {
+    state.orders.list = ordersRes.orders;
+  }
   state.pro.loading = false;
+  state.orders.loading = false;
   await loadTeam();
+  if (location.hash === '#riwayat') {
+    document.getElementById('riwayat')?.scrollIntoView?.({ block: 'start' });
+  }
 }
 
 async function loadTeam() {
@@ -659,6 +679,135 @@ function proCard() {
       h('button', { type: 'button', class: 'btn ghost', disabled: state.pro.loading, onclick: loadPro }, t('pro.refresh'))));
 }
 
+function orderStatusClass(status) {
+  if (status === 'paid') return 'ok';
+  if (status === 'pending' || status === 'needs_review') return 'warn';
+  return 'muted';
+}
+
+function orderStatusLabel(status) {
+  const k = `orders.status.${status}`;
+  return STRINGS[lang]?.[k] || STRINGS.id?.[k] || status;
+}
+
+function ordersCard() {
+  const list = state.orders.list;
+  const rows = state.orders.loading && !list.length
+    ? h('p', { class: 'muted small' }, t('orders.loading'))
+    : !list.length
+      ? h('p', { class: 'muted small' }, t('orders.empty'))
+      : h('div', { class: 'orders-list' },
+        ...list.map((o) => {
+          const invNo = o.invoice_number || o.order_id;
+          const isPaid = o.status === 'paid';
+          const isPending = o.status === 'pending' && isTrustedMidtransUrl(o.snap_redirect_url);
+          const dateVal = o.paid_at || o.created_at;
+          const planTitle = getOrderPlanLabel(o.plan_id, lang);
+          const metaParts = [fmtDate(dateVal)];
+          if (o.payment_type) metaParts.push(formatPaymentMethod(o.payment_type, lang));
+          if (o.team_name) metaParts.push(o.team_name);
+
+          return h('div', { class: 'order-row' },
+            h('div', { class: 'order-main' },
+              h('div', { class: 'order-top' },
+                h('span', { class: 'order-inv mono' }, invNo),
+                h('span', { class: `chip ${orderStatusClass(o.status)}` }, orderStatusLabel(o.status))),
+              h('div', { class: 'order-plan' }, planTitle),
+              h('div', { class: 'order-meta' }, metaParts.join(' · '))),
+            h('div', { class: 'order-side' },
+              h('div', { class: 'order-amt' }, fmtRp(Number(o.amount_idr ?? 0))),
+              h('div', { class: 'order-actions' },
+                isPending
+                  ? h('a', {
+                    class: 'btn primary sm',
+                    href: o.snap_redirect_url,
+                    target: '_blank',
+                    rel: 'noopener noreferrer',
+                  }, t('orders.payContinue'))
+                  : null,
+                h('button', {
+                  type: 'button',
+                  class: 'btn ghost sm',
+                  onclick: () => { state.orders.activeReceipt = o; render(); },
+                }, t(isPaid ? 'orders.receiptBtn' : 'orders.invoiceBtn')))));
+        }));
+
+  return h('div', { class: 'card orders-card', id: 'riwayat' },
+    h('div', { class: 'pro-head' },
+      h('h2', null, t('orders.title')),
+      h('button', {
+        type: 'button',
+        class: 'btn ghost sm',
+        disabled: state.orders.loading,
+        onclick: loadPro,
+      }, t('pro.refresh'))),
+    h('p', { class: 'muted small' }, t('orders.desc')),
+    rows);
+}
+
+function receiptModal() {
+  const o = state.orders.activeReceipt;
+  if (!o) return null;
+  const isPaid = o.status === 'paid';
+  const invNo = o.invoice_number || o.order_id;
+  const totalSeats = Number(o.seat_count ?? 1) + Math.max(0, Number(o.extra_seats ?? 0));
+  const detailRows = [
+    [t('receipt.invoiceNo'), invNo, 'mono'],
+    [t('receipt.orderId'), o.order_id, 'mono'],
+    ...(o.provider_tx_id ? [[t('receipt.txId'), o.provider_tx_id, 'mono']] : []),
+    [t('receipt.buyer'), state.user?.email || '-', ''],
+    [t('receipt.issuedAt'), fmtDate(o.created_at), ''],
+    ...(o.paid_at ? [[t('receipt.paidAt'), fmtDate(o.paid_at), '']] : []),
+    ...(o.payment_type ? [[t('receipt.method'), formatPaymentMethod(o.payment_type, lang), '']] : []),
+    [t('receipt.plan'), getOrderPlanLabel(o.plan_id, lang) + (o.team_name ? ` (${o.team_name})` : ''), ''],
+    ...(String(o.plan_id).startsWith('team_') ? [[t('receipt.seats'), t('receipt.seatsVal', { seats: totalSeats }), '']] : []),
+    [t('receipt.duration'), t('receipt.durationVal', { days: Number(o.duration_days ?? 0) }), ''],
+    [t('receipt.status'), orderStatusLabel(o.status), ''],
+  ];
+
+  return h('div', {
+    class: 'receipt-backdrop',
+    role: 'dialog',
+    'aria-modal': 'true',
+    'aria-label': invNo,
+    onclick: (e) => {
+      if (e.target === e.currentTarget) {
+        state.orders.activeReceipt = null;
+        render();
+      }
+    },
+  },
+  h('div', { class: 'receipt-sheet' },
+    h('div', { class: 'receipt-bar no-print' },
+      h('span', { class: 'mono small muted' }, invNo),
+      h('div', { class: 'row' },
+        h('button', {
+          type: 'button',
+          class: 'btn primary sm',
+          onclick: () => window.print(),
+        }, t('receipt.printBtn')),
+        h('button', {
+          type: 'button',
+          class: 'btn ghost sm',
+          onclick: () => { state.orders.activeReceipt = null; render(); },
+        }, t('receipt.closeBtn')))),
+    h('div', { class: 'receipt-header' },
+      h('div', null,
+        h('div', { class: 'receipt-brand' }, 'RANCOB'),
+        h('div', { class: 'receipt-sub' }, t('receipt.brandSub'))),
+      h('span', { class: `chip ${orderStatusClass(o.status)}` }, orderStatusLabel(o.status))),
+    h('h2', { class: 'receipt-title' }, t(isPaid ? 'receipt.docPaid' : 'receipt.docInvoice')),
+    h('dl', { class: 'receipt-dl' },
+      ...detailRows.flatMap(([k, v, cls]) => [
+        h('dt', null, k),
+        h('dd', { class: cls || null }, v),
+      ])),
+    h('div', { class: 'receipt-total' },
+      h('span', null, t(isPaid ? 'receipt.totalPaid' : 'receipt.totalDue')),
+      h('strong', null, fmtRp(Number(o.amount_idr ?? 0)))),
+    h('p', { class: 'receipt-foot' }, t('receipt.footerNote'))));
+}
+
 // ---- Team Invitations Box (consent-gated; independent of TEAM_SALES_ENABLED) ----
 function teamInvitationsCard() {
   const list = state.team.invitations;
@@ -1003,7 +1152,7 @@ function renderSidebarNav() {
 function signedIn() {
   const isSup = state.team.isSupervisor && state.team.myTeam;
   if (!isSup) {
-    return h('div', null, profileCard(), teamInvitationsCard(), assignedTeamBanner(), proCard());
+    return h('div', null, profileCard(), teamInvitationsCard(), assignedTeamBanner(), proCard(), ordersCard());
   }
 
   const wsTab = (id, label) => h('button', {
@@ -1022,7 +1171,7 @@ function signedIn() {
     ? supervisorDashboardCard()
     : state.team.wsTab === 'seats'
       ? seatManagerCard()
-      : h('div', null, profileCard(), teamInvitationsCard(), assignedTeamBanner(), proCard());
+      : h('div', null, profileCard(), teamInvitationsCard(), assignedTeamBanner(), proCard(), ordersCard());
 
   return h('div', null, nav, content);
 }
@@ -1033,7 +1182,11 @@ function render() {
   renderSidebarNav();
   mainEl?.classList.toggle('wide-workspace', Boolean(state.user && state.team.isSupervisor));
   clear(root);
-  append(root, state.user ? signedIn() : authShell(state.step === 'code' ? codeStep() : emailStep()));
+  append(
+    root,
+    state.user ? signedIn() : authShell(state.step === 'code' ? codeStep() : emailStep()),
+    receiptModal(),
+  );
   paintResend();
   const focus = state.user ? null : document.getElementById(state.step === 'code' ? 'f-code' : 'f-email');
   if (focus && !state.busy && document.activeElement === document.body) focus.focus({ preventScroll: true });
@@ -1150,7 +1303,14 @@ document.addEventListener('click', (e) => {
   if (!box.hidden && !box.contains(e.target) && !btn.contains(e.target)) openMenu(false);
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !box.hidden) openMenu(false, true);
+  if (e.key === 'Escape') {
+    if (state.orders.activeReceipt) {
+      state.orders.activeReceipt = null;
+      render();
+      return;
+    }
+    if (!box.hidden) openMenu(false, true);
+  }
 });
 box.addEventListener('focusout', (e) => {
   if (!box.hidden && e.relatedTarget && !box.contains(e.relatedTarget) && e.relatedTarget !== btn) openMenu(false);

@@ -12,6 +12,8 @@ const { STRINGS } = await import(join(site, 'akun/i18n.js'));
 const { parseTheme, isDark, toggled, initialOf } = await import(join(site, 'akun/theme.js'));
 const {
   createProClient,
+  formatPaymentMethod,
+  getOrderPlanLabel,
   isProActive,
   isTrustedMidtransUrl,
   prorateAddonSeatIdr,
@@ -360,4 +362,36 @@ test('P0-P1: consent-gated invitations, addon seat proration, and team_sales_dis
     fetch: reply(400, { error: 'team_sales_disabled' }),
   });
   assert.deepEqual(await disabledClient.startWebOrder('tok', 'team_6_year'), { ok: false, error: 'team_sales_disabled' });
+});
+
+test('listOrders, getOrderPlanLabel, and formatPaymentMethod format payment history', async () => {
+  assert.equal(getOrderPlanLabel('pro_year', 'id'), 'Rancob Pro (1 Tahun)');
+  assert.equal(getOrderPlanLabel('pro_year', 'en'), 'Rancob Pro (1 Year)');
+  assert.equal(formatPaymentMethod('qris', 'id'), 'QRIS');
+  assert.equal(formatPaymentMethod('bank_transfer', 'en'), 'Bank Transfer (VA)');
+  assert.equal(formatPaymentMethod(null, 'id'), 'Pembayaran Online (Midtrans)');
+
+  const rows = [{
+    order_id: 'RANCOB-1',
+    invoice_number: 'INV-RCB-202612-0001',
+    plan_id: 'pro_year',
+    amount_idr: 149000,
+    status: 'paid',
+  }];
+  let seenUrl = '';
+  const client = createProClient({
+    url: 'https://x.supabase.co/',
+    key: 'sb_publishable_test',
+    fetch: async (u) => {
+      seenUrl = u;
+      return { ok: true, status: 200, json: async () => rows };
+    },
+  });
+  const res = await client.listOrders('tok');
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.orders, rows);
+  assert.match(seenUrl, /\/rest\/v1\/rancob_web_orders\?select=order_id,invoice_number,/);
+
+  const authErr = createProClient({ url: 'https://x.supabase.co/', key: 'k', fetch: reply(401, {}) });
+  assert.deepEqual(await authErr.listOrders('bad'), { ok: false, error: 'badCode' });
 });

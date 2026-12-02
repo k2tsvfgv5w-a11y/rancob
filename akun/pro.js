@@ -189,6 +189,80 @@ export function summarizeSupervisorData(experiments = [], members = []) {
 
 const TRUSTED_REDIRECT = /^https:\/\/app(?:\.sandbox)?\.midtrans\.com\//;
 
+const ORDER_PLAN_LABELS = {
+  id: {
+    pro_semester: 'Rancob Pro (6 Bulan)',
+    pro_year: 'Rancob Pro (1 Tahun)',
+    team_3_semester: 'Rancob Tim 3 (6 Bulan)',
+    team_3_year: 'Rancob Tim 3 (1 Tahun)',
+    team_6_semester: 'Rancob Tim 6 (6 Bulan)',
+    team_6_year: 'Rancob Tim 6 (1 Tahun)',
+    team_12_semester: 'Rancob Tim 12 (6 Bulan)',
+    team_12_year: 'Rancob Tim 12 (1 Tahun)',
+    team_addon_semester: 'Kursi Tambahan Tim (6 Bulan)',
+    team_addon_year: 'Kursi Tambahan Tim (1 Tahun)',
+  },
+  en: {
+    pro_semester: 'Rancob Pro (6 Months)',
+    pro_year: 'Rancob Pro (1 Year)',
+    team_3_semester: 'Rancob Team 3 (6 Months)',
+    team_3_year: 'Rancob Team 3 (1 Year)',
+    team_6_semester: 'Rancob Team 6 (6 Months)',
+    team_6_year: 'Rancob Team 6 (1 Year)',
+    team_12_semester: 'Rancob Team 12 (6 Months)',
+    team_12_year: 'Rancob Team 12 (1 Year)',
+    team_addon_semester: 'Extra Team Seat (6 Months)',
+    team_addon_year: 'Extra Team Seat (1 Year)',
+  },
+};
+
+const PAYMENT_METHOD_LABELS = {
+  id: {
+    qris: 'QRIS',
+    other_qris: 'QRIS',
+    gopay: 'GoPay',
+    shopeepay: 'ShopeePay',
+    dana: 'DANA',
+    ovo: 'OVO',
+    bank_transfer: 'Transfer Bank (VA)',
+    bca_va: 'BCA Virtual Account',
+    bni_va: 'BNI Virtual Account',
+    bri_va: 'BRI Virtual Account',
+    permata_va: 'Permata Virtual Account',
+    cimb_va: 'CIMB Niaga Virtual Account',
+    echannel: 'Mandiri Bill Payment',
+    credit_card: 'Kartu Kredit / Debit',
+  },
+  en: {
+    qris: 'QRIS',
+    other_qris: 'QRIS',
+    gopay: 'GoPay',
+    shopeepay: 'ShopeePay',
+    dana: 'DANA',
+    ovo: 'OVO',
+    bank_transfer: 'Bank Transfer (VA)',
+    bca_va: 'BCA Virtual Account',
+    bni_va: 'BNI Virtual Account',
+    bri_va: 'BRI Virtual Account',
+    permata_va: 'Permata Virtual Account',
+    cimb_va: 'CIMB Niaga Virtual Account',
+    echannel: 'Mandiri Bill Payment',
+    credit_card: 'Credit / Debit Card',
+  },
+};
+
+export function getOrderPlanLabel(planId, lang = 'id') {
+  const dict = lang === 'en' ? ORDER_PLAN_LABELS.en : ORDER_PLAN_LABELS.id;
+  return dict[planId] || String(planId || 'Rancob');
+}
+
+export function formatPaymentMethod(paymentType, lang = 'id') {
+  if (!paymentType) return lang === 'en' ? 'Online Payment (Midtrans)' : 'Pembayaran Online (Midtrans)';
+  const key = String(paymentType).trim().toLowerCase();
+  const dict = lang === 'en' ? PAYMENT_METHOD_LABELS.en : PAYMENT_METHOD_LABELS.id;
+  return dict[key] || String(paymentType);
+}
+
 export function isTrustedMidtransUrl(url) {
   return typeof url === 'string' && TRUSTED_REDIRECT.test(url);
 }
@@ -329,6 +403,26 @@ export function createProClient({ url, key, fetch: f = globalThis.fetch }) {
       if (res.status === 401 || res.status === 403) return { ok: false, error: 'badCode' };
       if (!res.ok || !data) return { ok: false, error: 'server' };
       return { ok: true, data };
+    },
+
+    /** Lists the signed-in user's recent Web Midtrans orders and invoices. */
+    async listOrders(token) {
+      let res;
+      try {
+        res = await f(
+          `${origin}/rest/v1/rancob_web_orders?select=order_id,invoice_number,plan_id,amount_idr,duration_days,seat_count,extra_seats,team_name,status,payment_type,provider_tx_id,snap_redirect_url,created_at,paid_at&order=created_at.desc&limit=25`,
+          {
+            method: 'GET',
+            headers: headers(token),
+          },
+        );
+      } catch {
+        return { ok: false, error: 'network' };
+      }
+      if (res.status === 401 || res.status === 403) return { ok: false, error: 'badCode' };
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !Array.isArray(data)) return { ok: false, error: 'server' };
+      return { ok: true, orders: data };
     },
   };
 }
