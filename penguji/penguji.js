@@ -2,7 +2,7 @@
 // - Kosong ("") = Fase 1 (Pendaftaran: 2 langkah aktif, tanpa tombol mati).
 // - Terisi URL opt-in Play Console = Fase 2 (Play Store Dibuka: 3 langkah pasang + panduan 14 hari).
 const CONFIG = {
-  OPTIN_URL: '',
+  OPTIN_URL: 'https://play.google.com/apps/testing/id.rancob.app',
   EMAIL: 'rancob@agronominion.com',
 };
 
