@@ -7,6 +7,7 @@ const NEW_ROW = () => ({ code: '', description: '' });
 export const BETA_CTA_KEY = 'rancob_web_beta_cta_dismissed';
 
 export function createViews(ctx) {
+  const isPro = () => Boolean(ctx.isPro?.());
   const { core, store, t } = ctx;
   const fmt = () => ctx.fmt();
   const sels = new Map(); // per-experiment UI selection (session, parameter, test, alpha, factorial view)
@@ -158,7 +159,7 @@ export function createViews(ctx) {
       ctx.refreshCloudList?.();
       return;
     }
-    if (!r.experiment.archived && (!existing || existing.archived) && !M.canActivate(core, store.state)) {
+    if (!r.experiment.archived && (!existing || existing.archived) && !M.canActivate(core, store.state, isPro())) {
       r.experiment.archived = true;
     }
     store.upsert(r.experiment);
@@ -198,7 +199,7 @@ export function createViews(ctx) {
     r.commit?.();
     const existing = store.find(id);
     let archivedOnOpen = false;
-    if (!r.experiment.archived && (!existing || existing.archived) && !M.canActivate(core, store.state)) {
+    if (!r.experiment.archived && (!existing || existing.archived) && !M.canActivate(core, store.state, isPro())) {
       r.experiment.archived = true;
       archivedOnOpen = true;
     }
@@ -406,7 +407,7 @@ export function createViews(ctx) {
         if (!file) return;
         try {
           const e = M.fromBackup(await file.text());
-          if (!M.canActivate(core, store.state)) e.archived = true;
+          if (!M.canActivate(core, store.state, isPro())) e.archived = true;
           store.add(e);
           ctx.say(e.archived ? t('home.importArchived') : t('home.importOk'));
           ctx.go(`#/e/${e.id}/layout`);
@@ -509,8 +510,9 @@ export function createViews(ctx) {
       h('section', { class: 'kpi-strip', 'aria-label': t('home.title') },
         h('div', { class: 'kpi-box' },
           h('span', { class: 'kpi-k' }, t('home.kpiActive')),
-          h('strong', { class: 'kpi-v' }, `${active} / ${limit}`),
-          h('progress', { class: 'exp-bar', value: String(Math.min(active, limit)), max: String(limit) })),
+          h('strong', { class: 'kpi-v' }, isPro() ? `${active}` : `${active} / ${limit}`),
+          isPro() ? h('span', { class: 'kpi-sub' }, t('home.proUnlimited'))
+            : h('progress', { class: 'exp-bar', value: String(Math.min(active, limit)), max: String(limit) })),
         h('div', { class: 'kpi-box' },
           h('span', { class: 'kpi-k' }, t('home.kpiPlots')),
           h('strong', { class: 'kpi-v' }, totalPlots ? `${totalFilled} / ${totalPlots}` : '0'),
@@ -518,7 +520,7 @@ export function createViews(ctx) {
         h('div', { class: 'kpi-box' },
           h('span', { class: 'kpi-k' }, t('home.kpiTotal')),
           h('strong', { class: 'kpi-v' }, String(experiments.length)),
-          h('span', { class: 'kpi-sub' }, t('home.limit', { active, limit }))),
+          h('span', { class: 'kpi-sub' }, isPro() ? t('home.proPlan') : t('home.limit', { active, limit }))),
         h('a', { class: 'kpi-box kpi-cta', href: '../akun/' },
           h('span', { class: 'kpi-k' }, t(acct?.email ? 'home.kpiSignedIn' : 'home.kpiAccount')),
           h('strong', { class: 'kpi-v kpi-v-sm' }, acct?.email || t('home.kpiAccountCta')),
@@ -541,7 +543,7 @@ export function createViews(ctx) {
 
       h('div', { class: 'local-strip' },
         h('strong', {}, t('home.localTitle')),
-        h('span', {}, ' — ', t('home.localBody'), ' ', t('home.limitNote'))));
+        h('span', {}, ' — ', t('home.localBody'), isPro() ? '' : ` ${t('home.limitNote')}`)));
   }
 
   // ------------------------------------------------------------------- new
@@ -550,7 +552,7 @@ export function createViews(ctx) {
 
   function newExperiment() {
     if (!form) form = M.emptyForm();
-    const limitReached = !M.canActivate(core, store.state);
+    const limitReached = !M.canActivate(core, store.state, isPro());
     const root = h('div', {});
     let showErrors = false;
 
@@ -1027,7 +1029,7 @@ export function createViews(ctx) {
     const pname = h('input', { type: 'text', placeholder: t('new.paramNameHint'), 'aria-label': t('new.paramName') });
     const punit = h('input', { type: 'text', placeholder: t('new.unit'), 'aria-label': t('new.unit') });
     const psamples = h('input', { type: 'number', min: 1, max: M.MAX_SAMPLES, value: 1, 'aria-label': t('new.samples'), title: t('new.samples') });
-    const limitBlocked = e.archived && !M.canActivate(core, store.state);
+    const limitBlocked = e.archived && !M.canActivate(core, store.state, isPro());
     return h('div', {},
       h('h2', {}, t('info.title')),
       h('div', { class: 'card' }, h('h3', {}, t('info.details')),
@@ -1063,7 +1065,7 @@ export function createViews(ctx) {
         h('p', { class: 'muted small' }, t('info.backupNote'))),
       e.isSample ? null : h('div', { class: 'card' },
         h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', disabled: limitBlocked, onclick: () => {
-          if (e.archived && !M.canActivate(core, store.state)) return;
+          if (e.archived && !M.canActivate(core, store.state, isPro())) return;
           e.archived = !e.archived; store.save(); ctx.rerender();
         } }, e.archived ? t('info.unarchive') : t('info.archive'))),
         h('p', { class: 'muted small' }, limitBlocked ? t('info.limitBlock', { limit: ctx.info.freeActiveLimit }) : t('info.archiveNote'))),

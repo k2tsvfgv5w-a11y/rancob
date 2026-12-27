@@ -262,8 +262,8 @@ export function analyze(core, e, sid, pid, test, alpha) {
 // ---------------------------------------------------------------- plan
 
 export const activeCount = (state) => state.experiments.filter((e) => !e.archived && !e.isSample).length;
-export function canActivate(core, state) {
-  return call(core, 'canAddActive', { pro: false, activeCount: activeCount(state) }).ok;
+export function canActivate(core, state, pro = false) {
+  return call(core, 'canAddActive', { pro: Boolean(pro), activeCount: activeCount(state) }).ok;
 }
 
 // ---------------------------------------------------------------- export

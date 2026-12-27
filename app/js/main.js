@@ -6,10 +6,12 @@ import * as M from './model.js';
 import { createViews } from './views.js';
 import { createCloudSync, CLOUD_META_KEY, CLOUD_PENDING_KEY } from './cloud-sync.js';
 import { createSessionStore } from '../../shared/session.js';
+import { createProStatus } from './pro-status.js';
 import { SUPABASE_URL, SUPABASE_KEY } from '../../akun/config.js';
 
 const store = createStore();
 const session = createSessionStore({ url: SUPABASE_URL, key: SUPABASE_KEY });
+const pro = createProStatus({ session, url: SUPABASE_URL, key: SUPABASE_KEY });
 const cloud = createCloudSync({ url: SUPABASE_URL, key: SUPABASE_KEY, session });
 const guess = () => ((navigator.language || 'id').toLowerCase().startsWith('en') ? 'en' : 'id');
 let lang = store.state.lang ?? guess();
@@ -44,6 +46,7 @@ async function refreshCloudList() {
 const ctx = {
   core: null, info: null, store, session, cloud, cloudList, t,
   user: () => session.get(),
+  isPro: () => pro.isPro(),
   refreshCloudList,
   lang: () => lang,
   fmt: () => makeFmt(lang),
@@ -133,10 +136,12 @@ function boot() {
     if (ev.key === 'rancob.web.v1') { store.reload(); render(true); }
     else if (ev.key === CLOUD_META_KEY || ev.key === CLOUD_PENDING_KEY) { cloud.reloadMeta(); render(true); }
   });
+  pro.subscribe(() => render(true));
   session.subscribe((next) => {
     paintAccount();
-    if (next) refreshCloudList();
+    if (next) { refreshCloudList(); pro.refresh(); }
     else {
+      pro.clear();
       cloudList.loading = false;
       cloudList.loaded = false;
       cloudList.error = null;
@@ -146,6 +151,7 @@ function boot() {
   });
   if (session.get()) {
     refreshCloudList();
+    pro.refresh();
   }
   render(false);
 }
