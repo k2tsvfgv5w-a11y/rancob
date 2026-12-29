@@ -153,6 +153,11 @@ function boot() {
     refreshCloudList();
     pro.refresh();
   }
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {});
+    });
+  }
   render(false);
 }
 

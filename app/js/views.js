@@ -1,6 +1,16 @@
 // Rancob Web views. Each view returns a DOM node; `ctx` carries the shared services.
 import * as M from './model.js';
 import { h, append, clear, download, slug } from './dom.js';
+import {
+  parsePasteGrid,
+  computeGroupStats,
+  buildBarChartSvg,
+  createBarChartElement,
+  downloadChartSvg,
+  downloadChartPng,
+  buildResultHtml,
+  copyRichResult,
+} from './productivity.js';
 
 const TESTS = ['dmrt', 'tukey', 'lsd'];
 const NEW_ROW = () => ({ code: '', description: '' });
@@ -65,7 +75,7 @@ export function createViews(ctx) {
 
   function selFor(e) {
     let s = sels.get(e.id);
-    if (!s) sels.set(e.id, (s = { sid: null, pid: null, test: 'dmrt', alpha: 0.05, view: null, focusPlot: null }));
+    if (!s) sels.set(e.id, (s = { sid: null, pid: null, test: 'dmrt', alpha: 0.05, view: null, focusPlot: null, errMode: 'sd', lastPaste: null }));
     const sessions = sortedSessions(e);
     if (!sessions.some((x) => x.id === s.sid)) s.sid = sessions[0]?.id ?? null;
     if (!e.parameters.some((x) => x.id === s.pid)) s.pid = e.parameters[0]?.id ?? null;
@@ -765,13 +775,16 @@ export function createViews(ctx) {
     };
     updateProgress();
 
+    const pastedSet = s.lastPaste && s.lastPaste.sid === s.sid && s.lastPaste.pid === s.pid ? s.lastPaste.cells : null;
     const inputs = [];
     const rows = e.plots.map((plot, ri) => {
       const tr = M.treatmentOf(e, plot);
       const vals = M.getSamples(e, s.sid, s.pid, plot.n);
       const cells = vals.map((v, si) => {
+        const cellKey = `${plot.n}:${si}`;
+        const isPasted = Boolean(pastedSet && pastedSet.has(cellKey));
         const input = h('input', {
-          type: 'text', inputmode: 'decimal', autocomplete: 'off', class: 'num', value: fmt().input(v), disabled: e.archived,
+          type: 'text', inputmode: 'decimal', autocomplete: 'off', class: isPasted ? 'num pasted' : 'num', value: fmt().input(v), disabled: e.archived,
           'aria-label': `${t('entry.value', { plot: plot.n, trt: tr.code })}${p.samples > 1 ? `, ${t('entry.sample', { n: si + 1 })}` : ''}`,
           'data-plot': plot.n,
           onchange: () => {
@@ -784,18 +797,64 @@ export function createViews(ctx) {
               M.setSample(e, s.sid, s.pid, plot.n, si, n);
               input.value = fmt().input(n);
             }
+            if (pastedSet) pastedSet.delete(cellKey);
+            input.classList?.remove('pasted');
             input.removeAttribute('aria-invalid');
             status.textContent = '';
             store.save();
             updateProgress();
           },
-          onkeydown: (ev) => {
-            if (ev.key !== 'Enter') return;
+          onpaste: (ev) => {
+            if (e.archived) return;
+            const text = ev.clipboardData?.getData('text/plain') ?? '';
+            if (!text.includes('\n') && !text.includes('\t')) return;
             ev.preventDefault();
-            input.dispatchEvent(new Event('change'));
-            if (input.getAttribute('aria-invalid') === 'true') { input.select(); return; }
-            const next = inputs[ri + 1]?.[si];
-            if (next) { next.focus(); next.select(); } else input.blur();
+            const grid = parsePasteGrid(text, M.parseNumber);
+            if (!grid.length) return;
+            const prevObs = e.obs[s.sid]?.[s.pid] ? JSON.parse(JSON.stringify(e.obs[s.sid][s.pid])) : null;
+            const keptPrefix = `${s.sid}|${s.pid}|`;
+            const prevKept = {};
+            for (const [k, v] of Object.entries(e.kept)) {
+              if (k.startsWith(keptPrefix)) prevKept[k] = v;
+            }
+            const cellsHit = new Set();
+            let filledCount = 0;
+            let skippedCount = 0;
+            for (let dr = 0; dr < grid.length; dr++) {
+              const targetPlot = e.plots[ri + dr];
+              if (!targetPlot) break;
+              const row = grid[dr];
+              for (let dc = 0; dc < row.length; dc++) {
+                const targetSi = si + dc;
+                if (targetSi >= p.samples) break;
+                const cell = row[dc];
+                if (cell.empty) continue;
+                if (!cell.valid) { skippedCount++; continue; }
+                M.setSample(e, s.sid, s.pid, targetPlot.n, targetSi, cell.value);
+                cellsHit.add(`${targetPlot.n}:${targetSi}`);
+                filledCount++;
+              }
+            }
+            if (!filledCount && !skippedCount) return;
+            s.lastPaste = filledCount ? { sid: s.sid, pid: s.pid, obs: prevObs, kept: prevKept, cells: cellsHit } : s.lastPaste;
+            store.save();
+            ctx.say(skippedCount ? t('entry.pastedWarn', { count: filledCount, skipped: skippedCount }) : t('entry.pastedOk', { count: filledCount }), skippedCount > 0 && filledCount === 0);
+            ctx.rerender();
+          },
+          onkeydown: (ev) => {
+            if (ev.key === 'Enter' || ev.key === 'ArrowDown') {
+              ev.preventDefault();
+              if (ev.key === 'Enter') {
+                input.dispatchEvent(new Event('change'));
+                if (input.getAttribute('aria-invalid') === 'true') { input.select(); return; }
+              }
+              const next = inputs[ri + 1]?.[si];
+              if (next) { next.focus(); next.select(); } else if (ev.key === 'Enter') input.blur();
+            } else if (ev.key === 'ArrowUp') {
+              ev.preventDefault();
+              const prev = inputs[ri - 1]?.[si];
+              if (prev) { prev.focus(); prev.select(); }
+            }
           },
         });
         (inputs[ri] ??= [])[si] = input;
@@ -814,6 +873,30 @@ export function createViews(ctx) {
       });
     }
 
+    const canUndoPaste = !e.archived && s.lastPaste && s.lastPaste.sid === s.sid && s.lastPaste.pid === s.pid;
+    const pasteBar = e.archived ? null : h('div', { class: 'paste-bar' },
+      h('span', { class: 'paste-bar-text small' }, t('entry.pasteBar')),
+      canUndoPaste ? h('button', {
+        type: 'button',
+        class: 'btn ghost small-btn',
+        onclick: () => {
+          const snap = s.lastPaste;
+          if (!snap) return;
+          if (snap.obs === null) {
+            if (e.obs[snap.sid]) delete e.obs[snap.sid][snap.pid];
+          } else {
+            (e.obs[snap.sid] ??= {})[snap.pid] = snap.obs;
+          }
+          const prefix = `${snap.sid}|${snap.pid}|`;
+          for (const k of Object.keys(e.kept)) if (k.startsWith(prefix)) delete e.kept[k];
+          for (const [k, v] of Object.entries(snap.kept)) e.kept[k] = v;
+          s.lastPaste = null;
+          store.save();
+          ctx.say(t('entry.undone'));
+          ctx.rerender();
+        },
+      }, t('entry.undoPaste')) : null);
+
     const sess = sessions.find((x) => x.id === s.sid);
     return h('div', {},
       h('h2', {}, t('entry.title')),
@@ -821,6 +904,7 @@ export function createViews(ctx) {
       progressEl,
       status,
       e.archived ? h('p', { class: 'muted small' }, t('entry.locked')) : h('p', { class: 'muted small' }, t('entry.hint')),
+      pasteBar,
       tableWrap(h('table', { class: 'entry' },
         h('thead', {}, h('tr', {}, h('th', {}, t('entry.colPlot')), rcbd ? h('th', {}, t('entry.colBlock')) : null, h('th', {}, t('entry.colTreatment')),
           Array.from({ length: p.samples }, (_, i) => h('th', {}, p.samples > 1 ? t('entry.sample', { n: i + 1 }) : (p.unit || t('entry.sample', { n: 1 }))))) ),
@@ -863,15 +947,66 @@ export function createViews(ctx) {
         h('td', { class: 'n' }, row.fCrit01 === null ? '' : f.stat(row.fCrit01)))))));
   }
 
-  function rankedTable(e, ph, unit, descOf) {
+  function rankedTable(e, ph, unit, descOf, statsMap) {
     const f = fmt();
+    const showSd = Boolean(statsMap);
     return tableWrap(h('table', { class: 'plain posthoc' },
       h('caption', {}, t('posthoc.title', { test: t(`analysis.test.${ph.test}`), alpha: alphaText(ph.alpha) })),
-      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, t('posthoc.treatment')), h('th', { scope: 'col', class: 'n' }, `${t('posthoc.mean')}${unit ? ` (${unit})` : ''}`), h('th', { scope: 'col' }, t('posthoc.letters')))),
+      h('thead', {}, h('tr', {},
+        h('th', { scope: 'col' }, t('posthoc.treatment')),
+        h('th', { scope: 'col', class: 'n' }, `${t('posthoc.mean')}${unit ? ` (${unit})` : ''}`),
+        showSd ? h('th', { scope: 'col', class: 'n' }, t('posthoc.sd')) : null,
+        h('th', { scope: 'col' }, t('posthoc.letters')))),
       h('tbody', {}, ph.ranked.map((x) => h('tr', {},
         h('th', { scope: 'row' }, h('strong', {}, x.trt), descOf(x.trt) ? h('span', { class: 'muted small' }, ` ${descOf(x.trt)}`) : null),
         h('td', { class: 'n' }, f.stat(x.mean)),
+        showSd ? h('td', { class: 'n muted' }, f.stat(statsMap.get(x.trt)?.sd ?? 0)) : null,
         h('td', { class: 'letters' }, x.letters))))));
+  }
+
+  function barChartCard({ e, s, p, title, subtitle, items, fileBase }) {
+    const f = fmt();
+    const errMode = s.errMode ?? 'sd';
+    const errText = errMode === 'sd' ? t('chart.errSd') : errMode === 'se' ? t('chart.errSe') : t('chart.errNone');
+    const chartOpts = {
+      title,
+      subtitle: errMode === 'none' ? subtitle : `${subtitle} · ${errText}`,
+      yLabel: p.unit ? `${p.name} (${p.unit})` : p.name,
+      ariaLabel: t('chart.aria', { param: p.name }),
+      items,
+      errMode,
+      fmtStat: f.stat,
+    };
+    const modes = [
+      ['sd', 'chart.errSd'],
+      ['se', 'chart.errSe'],
+      ['none', 'chart.errNone'],
+    ];
+    return h('div', { class: 'card chart-card' },
+      h('div', { class: 'chart-head' },
+        h('h4', {}, t('chart.title')),
+        h('div', { class: 'seg-pills', role: 'group', 'aria-label': t('chart.errGroup') },
+          modes.map(([mode, key]) => h('button', {
+            type: 'button',
+            class: 'seg-pill',
+            'aria-pressed': String(errMode === mode),
+            onclick: () => { s.errMode = mode; ctx.rerender(); },
+          }, t(key))))),
+      h('div', { class: 'chart-box' }, createBarChartElement(chartOpts)),
+      h('div', { class: 'chart-actions' },
+        h('button', {
+          type: 'button',
+          class: 'btn ghost small-btn',
+          onclick: () => downloadChartSvg(buildBarChartSvg(chartOpts), `${fileBase}.svg`),
+        }, t('chart.downloadSvg')),
+        h('button', {
+          type: 'button',
+          class: 'btn ghost small-btn',
+          onclick: async () => {
+            try { await downloadChartPng(buildBarChartSvg(chartOpts), `${fileBase}.png`); }
+            catch { ctx.say(t('chart.pngFail'), true); }
+          },
+        }, t('chart.downloadPng'))));
   }
 
   function twoWayTable(e, tb) {
@@ -894,10 +1029,30 @@ export function createViews(ctx) {
     const legend = (a, b) => t('fact.legend', { a, b, test: t(`analysis.test.${s.test}`), alpha: alphaText(s.alpha) });
     const parts = [];
     if (view === 'main') {
+      const plotVals = M.plotValues(e, s.sid, s.pid);
       for (const m of r.main) {
         const fac = e.factors[m.factor];
-        parts.push(h('h3', {}, t('fact.mainTitle', { name: `${fac.code} (${fac.name})` })),
-          rankedTable(e, m, p.unit, (code) => fac.levels.find((l) => l.code === code)?.description ?? ''));
+        const descOf = (code) => fac.levels.find((l) => l.code === code)?.description ?? '';
+        const statsMap = computeGroupStats(plotVals, (pt) => pt.levels?.[m.factor]);
+        const phLabel = t('posthoc.title', { test: t(`analysis.test.${m.test}`), alpha: alphaText(m.alpha) });
+        parts.push(
+          h('h3', {}, t('fact.mainTitle', { name: `${fac.code} (${fac.name})` })),
+          rankedTable(e, m, p.unit, descOf, statsMap),
+          barChartCard({
+            e, s, p,
+            title: `${t('fact.mainTitle', { name: `${fac.code} (${fac.name})` })} — ${p.name}`,
+            subtitle: `${e.title} · ${phLabel}`,
+            items: m.ranked.map((x) => ({
+              code: x.trt,
+              desc: descOf(x.trt),
+              mean: x.mean,
+              sd: statsMap.get(x.trt)?.sd ?? 0,
+              se: statsMap.get(x.trt)?.se ?? 0,
+              letters: x.letters,
+            })),
+            fileBase: `${slug(e.title)}-${slug(p.name)}-${slug(fac.code)}`,
+          }),
+        );
       }
     } else {
       const tables = r.tables[view];
@@ -926,16 +1081,33 @@ export function createViews(ctx) {
   function singleResults(e, r, s, p) {
     const f = fmt();
     const ph = r.postHoc;
+    const statsMap = computeGroupStats(M.plotValues(e, s.sid, s.pid), (pt) => pt.trt);
+    const phLabel = t('posthoc.title', { test: t(`analysis.test.${ph.test}`), alpha: alphaText(ph.alpha) });
     return h('div', {},
       anovaTable(e, r),
       h('p', { class: 'muted small' }, t('anova.cvLine', { cv: f.num(r.cv, 1), mean: f.stat(r.grandMean), unit: p.unit })),
       r.treatment.sig === 'ns' ? h('div', { class: 'card note small' }, t('anova.notSignificant')) : null,
-      rankedTable(e, ph, p.unit, (code) => treatmentDesc(e, code)),
-      h('p', { class: 'muted small' }, t('posthoc.sameLetter'), s.test !== 'dmrt' && ph.criticalRanges[0] !== undefined ? ` ${t('posthoc.critical', { range: f.stat(ph.criticalRanges[0]), unit: p.unit })}` : ''));
+      rankedTable(e, ph, p.unit, (code) => treatmentDesc(e, code), statsMap),
+      h('p', { class: 'muted small' }, t('posthoc.sameLetter'), s.test !== 'dmrt' && ph.criticalRanges[0] !== undefined ? ` ${t('posthoc.critical', { range: f.stat(ph.criticalRanges[0]), unit: p.unit })}` : ''),
+      barChartCard({
+        e, s, p,
+        title: `${p.name}${p.unit ? ` (${p.unit})` : ''}`,
+        subtitle: `${e.title} · ${phLabel}`,
+        items: ph.ranked.map((x) => ({
+          code: x.trt,
+          desc: treatmentDesc(e, x.trt),
+          mean: x.mean,
+          sd: statsMap.get(x.trt)?.sd ?? 0,
+          se: statsMap.get(x.trt)?.se ?? 0,
+          letters: x.letters,
+        })),
+        fileBase: `${slug(e.title)}-${slug(p.name)}`,
+      }));
   }
 
   function resultText(e, r, s, p) {
     const f = fmt();
+    const plotVals = M.plotValues(e, s.sid, s.pid);
     const lines = [e.title, `${designName(e, true)}; ${p.name}${p.unit ? ` (${p.unit})` : ''}`, '', t('anova.title'),
       [t('anova.source'), t('anova.df'), t('anova.ss'), t('anova.ms'), 'F', 'F 5%', 'F 1%'].join('\t')];
     for (const row of r.rows) {
@@ -943,14 +1115,17 @@ export function createViews(ctx) {
         row.f === null ? '' : `${f.stat(row.f)} ${row.sig === 'ns' ? t('anova.ns') : row.sig}`, row.fCrit05 === null ? '' : f.stat(row.fCrit05), row.fCrit01 === null ? '' : f.stat(row.fCrit01)].join('\t'));
     }
     lines.push('', t('anova.cvLine', { cv: f.num(r.cv, 1), mean: f.stat(r.grandMean), unit: p.unit }), '');
-    const ranked = (title, ph) => {
-      lines.push(t('posthoc.title', { test: t(`analysis.test.${ph.test}`), alpha: alphaText(s.alpha) }), [t('posthoc.treatment'), t('posthoc.mean'), t('posthoc.letters')].join('\t'));
-      for (const x of ph.ranked) lines.push([x.trt, f.stat(x.mean), x.letters].join('\t'));
+    const ranked = (ph, statsMap) => {
+      lines.push(t('posthoc.title', { test: t(`analysis.test.${ph.test}`), alpha: alphaText(s.alpha) }), [t('posthoc.treatment'), t('posthoc.mean'), t('posthoc.sd'), t('posthoc.letters')].join('\t'));
+      for (const x of ph.ranked) lines.push([x.trt, f.stat(x.mean), f.stat(statsMap.get(x.trt)?.sd ?? 0), x.letters].join('\t'));
       lines.push('');
     };
-    if (r.kind === 'single') ranked('', r.postHoc);
+    if (r.kind === 'single') ranked(r.postHoc, computeGroupStats(plotVals, (pt) => pt.trt));
     else {
-      for (const m of r.main) { lines.push(t('fact.mainTitle', { name: e.factors[m.factor].name })); ranked('', m); }
+      for (const m of r.main) {
+        lines.push(t('fact.mainTitle', { name: e.factors[m.factor].name }));
+        ranked(m, computeGroupStats(plotVals, (pt) => pt.levels?.[m.factor]));
+      }
       for (const [src, tables] of Object.entries(r.tables)) {
         for (const tb of tables) {
           lines.push(`${src.split('x').join(' × ')}${tb.slice ? ` (${tb.slice.level})` : ''}`, ['', ...tb.cols].join('\t'));
@@ -960,6 +1135,79 @@ export function createViews(ctx) {
       }
     }
     return lines.join('\n');
+  }
+
+  function resultHtml(e, r, s, p) {
+    const f = fmt();
+    const plotVals = M.plotValues(e, s.sid, s.pid);
+    const anovaHeaders = [t('anova.source'), t('anova.df'), t('anova.ss'), t('anova.ms'), 'F', 'F 5%', 'F 1%'];
+    const anovaRows = r.rows.map((row) => [
+      sourceLabel(e, row.source),
+      row.df,
+      f.stat(row.ss),
+      row.ms === null || row.source === 'Total' ? '' : f.stat(row.ms),
+      row.f === null ? '' : `${f.stat(row.f)} ${row.sig === 'ns' ? t('anova.ns') : row.sig}`,
+      row.fCrit05 === null ? '' : f.stat(row.fCrit05),
+      row.fCrit01 === null ? '' : f.stat(row.fCrit01),
+    ]);
+    const meanHead = `${t('posthoc.mean')}${p.unit ? ` (${p.unit})` : ''}`;
+    const sections = [];
+    if (r.kind === 'single') {
+      const statsMap = computeGroupStats(plotVals, (pt) => pt.trt);
+      const ph = r.postHoc;
+      sections.push({
+        title: t('posthoc.title', { test: t(`analysis.test.${ph.test}`), alpha: alphaText(ph.alpha) }),
+        headers: [t('posthoc.treatment'), meanHead, t('posthoc.sd'), t('posthoc.letters')],
+        rightCols: [1, 2],
+        rows: ph.ranked.map((x) => {
+          const desc = treatmentDesc(e, x.trt);
+          return [desc ? `${x.trt} (${desc})` : x.trt, f.stat(x.mean), f.stat(statsMap.get(x.trt)?.sd ?? 0), x.letters];
+        }),
+        note: `${t('posthoc.sameLetter')}${s.test !== 'dmrt' && ph.criticalRanges[0] !== undefined ? ` ${t('posthoc.critical', { range: f.stat(ph.criticalRanges[0]), unit: p.unit })}` : ''}`,
+      });
+    } else {
+      for (const m of r.main) {
+        const fac = e.factors[m.factor];
+        const statsMap = computeGroupStats(plotVals, (pt) => pt.levels?.[m.factor]);
+        const descOf = (code) => fac.levels.find((l) => l.code === code)?.description ?? '';
+        sections.push({
+          title: `${t('fact.mainTitle', { name: `${fac.code} (${fac.name})` })} — ${t('posthoc.title', { test: t(`analysis.test.${m.test}`), alpha: alphaText(m.alpha) })}`,
+          headers: [t('posthoc.treatment'), meanHead, t('posthoc.sd'), t('posthoc.letters')],
+          rightCols: [1, 2],
+          rows: m.ranked.map((x) => {
+            const desc = descOf(x.trt);
+            return [desc ? `${x.trt} (${desc})` : x.trt, f.stat(x.mean), f.stat(statsMap.get(x.trt)?.sd ?? 0), x.letters];
+          }),
+        });
+      }
+      for (const [src, tables] of Object.entries(r.tables)) {
+        for (const tb of tables) {
+          const rowName = e.factors[tb.rowFactor].name, colName = e.factors[tb.colFactor].name;
+          sections.push({
+            title: `${src.split('x').join(' × ')}${tb.slice ? ` (${tb.slice.level})` : ''}`,
+            headers: [`${rowName} \\ ${colName}`, ...tb.cols, t('fact.rowMean')],
+            rightCols: Array.from({ length: tb.cols.length + 1 }, (_, i) => i + 1),
+            rows: [
+              ...tb.rows.map((rl, i) => [
+                rl,
+                ...tb.cols.map((_, j) => `${f.stat(tb.means[i][j])} ${tb.lower[i][j]}${tb.upper[i][j]}`),
+                f.stat(tb.rowMeans[i]),
+              ]),
+              [t('fact.rowMean'), ...tb.colMeans.map((m) => f.stat(m)), ''],
+            ],
+          });
+        }
+      }
+    }
+    return buildResultHtml({
+      title: e.title,
+      subtitle: `${designName(e, true)}; ${p.name}${p.unit ? ` (${p.unit})` : ''}`,
+      anovaTitle: t('anova.title'),
+      anovaHeaders,
+      anovaRows,
+      cvLine: t('anova.cvLine', { cv: f.num(r.cv, 1), mean: f.stat(r.grandMean), unit: p.unit }),
+      sections,
+    });
   }
 
   function analysis(e) {
@@ -1012,9 +1260,16 @@ export function createViews(ctx) {
       return h('div', {}, out);
     }
     out.push(h('h3', {}, t('anova.title')), r.kind === 'single' ? singleResults(e, r, s, p) : factorialResults(e, r, s, p),
-      h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: async () => {
-        try { await navigator.clipboard.writeText(resultText(e, r, s, p)); ctx.say(t('result.copied')); } catch { ctx.say(t('result.copyFail'), true); }
-      } }, t('result.copy'))),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+          try { await copyRichResult(resultHtml(e, r, s, p), resultText(e, r, s, p)); ctx.say(t('result.copiedWord')); }
+          catch { ctx.say(t('result.copyFail'), true); }
+        } }, t('result.copyWord')),
+        h('button', { class: 'btn ghost', type: 'button', onclick: async () => {
+          try { await navigator.clipboard.writeText(resultText(e, r, s, p)); ctx.say(t('result.copied')); }
+          catch { ctx.say(t('result.copyFail'), true); }
+        } }, t('result.copyPlain')),
+        h('button', { class: 'btn ghost', type: 'button', onclick: () => window.print() }, t('result.print'))),
       betaCallout('analysis'));
     return h('div', {}, out);
   }

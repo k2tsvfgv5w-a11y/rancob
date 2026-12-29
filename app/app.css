@@ -391,5 +391,51 @@ table.entry tbody tr:nth-child(even) { background: color-mix(in srgb, var(--prim
 .exp-qbtn:disabled { opacity: .55; cursor: default; }
 .exp-card-foot.with-cloud { grid-template-columns: repeat(4, 1fr); }
 
-@media (max-width: 480px) { table.denah td { min-width: 52px; height: 56px; } .exp-card-foot.with-cloud { grid-template-columns: repeat(2, 1fr); } }
-@media print { .site-header, .app-sidebar, .app-topbar, .canvas-foot, footer, .tabs, .actions, .toast, .beta, .beta-callout, .cloud-bar, .cloud-conflict, .pt402-box, .cloud-section { display: none !important; } .webapp-shell { display: block; } .app-canvas { padding: 0; max-width: none; } body { background: #fff; } }
+/* Desktop productivity: Excel/Sheets paste bar & publication-ready chart */
+.paste-bar {
+  display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between;
+  margin: 10px 0 8px; padding: 9px 13px; border-radius: 10px;
+  background: var(--primary-soft); border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--border));
+}
+.paste-bar-text { color: var(--text); font-weight: 500; }
+table.entry input.pasted {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+.chart-card {
+  margin-top: 14px; padding: 16px 18px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.chart-head {
+  display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between;
+}
+.chart-head h4 { margin: 0; font-size: 15px; }
+.seg-pills {
+  display: inline-flex; padding: 3px; border-radius: 999px;
+  background: var(--bg); border: 1px solid var(--border); gap: 2px;
+}
+.seg-pill {
+  border: 0; background: transparent; color: var(--muted);
+  font: inherit; font-size: 12px; font-weight: 600;
+  padding: 5px 11px; border-radius: 999px; cursor: pointer;
+}
+.seg-pill:hover { color: var(--text); }
+.seg-pill[aria-pressed="true"] {
+  background: var(--primary); color: var(--on-primary);
+}
+.chart-box {
+  overflow-x: auto; border: 1px solid var(--border); border-radius: 10px;
+  background: #ffffff; padding: 8px;
+}
+.chart-svg { display: block; width: 100%; max-width: 760px; height: auto; margin: 0 auto; }
+.chart-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+@media (max-width: 480px) { table.denah td { min-width: 52px; height: 56px; } .exp-card-foot.with-cloud { grid-template-columns: repeat(2, 1fr); } .chart-card { padding: 12px; } }
+@media print {
+  .site-header, .app-sidebar, .app-topbar, .canvas-foot, footer, .tabs, .actions, .toast, .beta, .beta-callout,
+  .cloud-bar, .cloud-conflict, .pt402-box, .cloud-section, .paste-bar, .seg-pills, .chart-actions, .pickers, .chips { display: none !important; }
+  .webapp-shell { display: block; }
+  .app-canvas { padding: 0; max-width: none; }
+  .chart-card, .chart-box { break-inside: avoid; border: 0; padding: 0; }
+  body { background: #fff; }
+}

@@ -1,3 +1,4 @@
 core/.dart_tool/
 core/pubspec.lock
 core/pubspec_overrides.yaml
+mockups/
