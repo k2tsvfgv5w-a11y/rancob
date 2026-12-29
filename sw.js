@@ -2,7 +2,7 @@
 // Strictly caches ONLY same-origin GET assets so Supabase Auth/REST traffic
 // always goes directly to the network and is never cached.
 
-const CACHE_NAME = 'rancob-web-v3';
+const CACHE_NAME = 'rancob-web-v4';
 
 const PRECACHE = [
   './app/',
@@ -38,7 +38,7 @@ const PRECACHE = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE))
+      .then((cache) => cache.addAll(PRECACHE.map((url) => new Request(url, { cache: 'reload' }))))
       .then(() => self.skipWaiting()),
   );
 });

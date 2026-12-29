@@ -31,6 +31,7 @@ test('sw.js precache entries all exist and cross-origin/non-GET requests are ski
     const target = clean.endsWith('/') ? join(site, clean, 'index.html') : join(site, clean);
     assert.ok(existsSync(target), `missing precache entry: ${rel}`);
   }
+  assert.match(sw, /cache\.addAll\(PRECACHE\.map\(\(url\) => new Request\(url, \{ cache: 'reload' \}\)\)\)/);
   assert.match(sw, /if \(req\.method !== 'GET'\) return;/);
   assert.match(sw, /if \(url\.origin !== self\.location\.origin\) return;/);
 });
