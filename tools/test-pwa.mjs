@@ -45,4 +45,19 @@ test('app/index.html wires manifest & apple-touch-icon while keeping strict CSP'
   assert.match(csp, /script-src 'self'(;|$)/);
   assert.match(csp, /connect-src https:\/\/wxfvupvzxiudmmeyjxqw\.supabase\.co(;|$)/);
   assert.match(csp, /form-action 'none'/);
+  assert.match(html, /id="pwa-install"[^>]*\bhidden\b/);
+});
+
+test('main.js wires beforeinstallprompt and akun.css self-hosts IBM Plex fonts', () => {
+  const mainJs = readFileSync(join(site, 'app/js/main.js'), 'utf8');
+  assert.match(mainJs, /beforeinstallprompt/);
+  assert.match(mainJs, /appinstalled/);
+
+  const akunCss = readFileSync(join(site, 'akun/akun.css'), 'utf8');
+  assert.doesNotMatch(akunCss, /https:\/\/fonts\./i);
+  const urls = [...akunCss.matchAll(/url\("([^"]+\.woff2)"\)/g)].map((m) => m[1]);
+  assert.equal(urls.length, 7);
+  for (const rel of urls) {
+    assert.ok(existsSync(join(site, 'akun', rel)), `missing font referenced by akun.css: ${rel}`);
+  }
 });

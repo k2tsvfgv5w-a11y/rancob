@@ -158,6 +158,29 @@ function boot() {
       navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {});
     });
   }
+  const installBtn = document.getElementById('pwa-install');
+  let deferredInstall = null;
+  window.addEventListener('beforeinstallprompt', (ev) => {
+    ev.preventDefault();
+    deferredInstall = ev;
+    if (installBtn) installBtn.hidden = false;
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstall = null;
+    if (installBtn) installBtn.hidden = true;
+  });
+  installBtn?.addEventListener('click', async () => {
+    if (!deferredInstall) return;
+    installBtn.disabled = true;
+    try {
+      await deferredInstall.prompt();
+      const choice = await deferredInstall.userChoice;
+      if (choice?.outcome === 'accepted') say(t('app.installed'));
+    } catch { /* prompt dismissed or unavailable */ }
+    deferredInstall = null;
+    installBtn.disabled = false;
+    installBtn.hidden = true;
+  });
   render(false);
 }
 

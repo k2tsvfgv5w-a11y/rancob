@@ -2,7 +2,7 @@
 // Strictly caches ONLY same-origin GET assets so Supabase Auth/REST traffic
 // always goes directly to the network and is never cached.
 
-const CACHE_NAME = 'rancob-web-v2';
+const CACHE_NAME = 'rancob-web-v3';
 
 const PRECACHE = [
   './app/',

@@ -15,6 +15,8 @@ export const STRINGS = {
     'nav.privacy': 'Privasi',
     'nav.terms': 'Syarat',
     'nav.faq': 'FAQ',
+    'nav.install': 'Pasang aplikasi',
+    'app.installed': 'Rancob Web terpasang.',
     'nav.lang': 'English',
 
     'home.title': 'Dasbor Percobaan',
@@ -340,6 +342,8 @@ export const STRINGS = {
     'nav.privacy': 'Privacy',
     'nav.terms': 'Terms',
     'nav.faq': 'FAQ',
+    'nav.install': 'Install app',
+    'app.installed': 'Rancob Web installed.',
     'nav.lang': 'Bahasa Indonesia',
 
     'home.title': 'Experiment Dashboard',
