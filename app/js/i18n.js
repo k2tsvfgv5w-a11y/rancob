@@ -3,7 +3,7 @@
 export const STRINGS = {
   id: {
     'app.name': 'Rancob Web',
-    'app.beta': 'Beta · data lokal',
+    'app.beta': 'Offline · data lokal',
     'app.skip': 'Langsung ke isi',
     'app.loading': 'Memuat mesin analisis…',
     'app.loadFail': 'Mesin analisis gagal dimuat. Muat ulang halaman, atau coba browser lain.',
@@ -318,19 +318,11 @@ export const STRINGS = {
     'foot.privacy': 'Semua perhitungan berjalan di browser Anda. Data tersimpan di browser Anda, kecuali percobaan yang Anda simpan ke akun.',
     'foot.privacyLink': 'Kebijakan privasi',
     'foot.app': 'Aplikasi Android Rancob',
-
-    'betaCta.kicker': 'Rancob Android · Uji Tertutup',
-    'betaCta.layoutTitle': 'Bawa denah ini langsung ke kebun atau greenhouse tanpa sinyal',
-    'betaCta.analysisTitle': 'Catat percobaan berikutnya langsung di lahan tanpa salin kertas ke Excel',
-    'betaCta.body': 'Di aplikasi Rancob Android, isi pengamatan per petak dan sampel secara offline di HP lengkap dengan foto gejala dan jurnal kegiatan — tanpa mengetik ulang dari kertas ke Excel. Penguji awal yang aktif 14 hari mendapat Rancob Pro gratis 6 bulan.',
-    'betaCta.action': 'Daftar Uji Android',
-    'betaCta.dismiss': 'Tutup',
-    'betaCta.dismissAria': 'Tutup ajakan uji tertutup Rancob Android',
   },
 
   en: {
     'app.name': 'Rancob Web',
-    'app.beta': 'Beta · local data',
+    'app.beta': 'Offline · local data',
     'app.skip': 'Skip to content',
     'app.loading': 'Loading the analysis engine…',
     'app.loadFail': 'The analysis engine failed to load. Reload the page or try another browser.',
@@ -645,14 +637,6 @@ export const STRINGS = {
     'foot.privacy': 'All calculations run in your browser. Data stays in your browser, except experiments you save to your account.',
     'foot.privacyLink': 'Privacy policy',
     'foot.app': 'Rancob Android app',
-
-    'betaCta.kicker': 'Rancob Android · Closed Beta',
-    'betaCta.layoutTitle': 'Take this plot layout straight to the field or greenhouse without internet',
-    'betaCta.analysisTitle': 'Go from field plot to ANOVA without retyping paper notes into Excel',
-    'betaCta.body': 'With the Rancob Android app, record per-plot and per-sample data offline on your phone with symptom photos and a field journal — no retyping from paper to Excel. Active 14-day beta testers receive 6 months of Rancob Pro free.',
-    'betaCta.action': 'Join Android Beta',
-    'betaCta.dismiss': 'Dismiss',
-    'betaCta.dismissAria': 'Dismiss Rancob Android closed beta invite',
   },
 };
 

@@ -15,7 +15,7 @@ const M = await import(join(site, 'app/js/model.js'));
 const { createStore } = await import(join(site, 'app/js/store.js'));
 const { STRINGS, createT } = await import(join(site, 'app/js/i18n.js'));
 const { makeFmt } = await import(join(site, 'app/js/dom.js'));
-const { createViews, BETA_CTA_KEY } = await import(join(site, 'app/js/views.js'));
+const { createViews } = await import(join(site, 'app/js/views.js'));
 const { createCloudSync } = await import(join(site, 'app/js/cloud-sync.js'));
 const { createSessionStore } = await import(join(site, 'shared/session.js'));
 const { encodeDocument, parseDocument, toDocument } = await import(join(site, 'app/js/cloud-format.js'));
@@ -290,7 +290,7 @@ function findAll(node, pred, out = []) {
   return out;
 }
 
-test('contextual Android beta CTA renders in layout & ready analysis, supports ID/EN, and persists dismissal', () => {
+test('production layout & analysis views render without closed-beta CTA banners or inline styles (ID/EN)', () => {
   installMiniDom();
   const mem = new Map();
   const storage = {
@@ -302,7 +302,6 @@ test('contextual Android beta CTA renders in layout & ready analysis, supports I
   const sampleExp = store.add(M.makeExample(core, 'id'));
 
   let lang = 'id';
-  let rerenders = 0;
   const makeCtx = () => ({
     core,
     info: M.call(core, 'info'),
@@ -312,51 +311,26 @@ test('contextual Android beta CTA renders in layout & ready analysis, supports I
     lang: () => lang,
     fmt: () => makeFmt(lang),
     go: () => {},
-    rerender: () => { rerenders++; },
+    rerender: () => {},
     say: () => {},
   });
 
   const views = createViews(makeCtx());
 
-  // 1) Layout view renders contextual CTA pointing to ../penguji/ with 6-month Pro offer
   const layoutDom = views.experiment(emptyExp.id, 'layout');
-  const layoutCtas = findAll(layoutDom, (el) => el.getAttribute('data-beta-cta') === 'layout');
-  assert.equal(layoutCtas.length, 1);
-  assert.match(layoutCtas[0].textContent, /Rancob Pro gratis 6 bulan/);
-  const layoutLink = findAll(layoutCtas[0], (el) => el.tagName === 'A')[0];
-  assert.equal(layoutLink.getAttribute('href'), '../penguji/');
-  assert.equal(layoutLink.textContent, 'Daftar Uji Android');
+  assert.equal(findAll(layoutDom, (el) => el.getAttribute('data-beta-cta') !== null).length, 0);
+  assert.equal(findAll(layoutDom, (el) => el.tagName === 'A' && el.getAttribute('href') === '../penguji/').length, 0);
 
-  // 2) Analysis view does NOT render CTA when data is empty or incomplete
-  const emptyAnalysisDom = views.experiment(emptyExp.id, 'analysis');
-  assert.equal(findAll(emptyAnalysisDom, (el) => el.getAttribute('data-beta-cta') !== null).length, 0);
-
-  // 3) Analysis view DOES render CTA once ANOVA & post-hoc results are rendered
   const readyAnalysisDom = views.experiment(sampleExp.id, 'analysis');
-  const analysisCtas = findAll(readyAnalysisDom, (el) => el.getAttribute('data-beta-cta') === 'analysis');
-  assert.equal(analysisCtas.length, 1);
-  assert.match(analysisCtas[0].textContent, /Excel/);
+  assert.equal(findAll(readyAnalysisDom, (el) => el.getAttribute('data-beta-cta') !== null).length, 0);
+  assert.equal(findAll(readyAnalysisDom, (el) => el.tagName === 'A' && el.getAttribute('href') === '../penguji/').length, 0);
+  assert.equal(findAll(readyAnalysisDom, (el) => el.getAttribute('style') !== null).length, 0);
 
-  // 4) English translation check + strict no-inline-style check
   lang = 'en';
   const enAnalysisDom = views.experiment(sampleExp.id, 'analysis');
-  const enCta = findAll(enAnalysisDom, (el) => el.getAttribute('data-beta-cta') === 'analysis')[0];
-  assert.match(enCta.textContent, /6 months of Rancob Pro free/);
-  assert.equal(findAll(enCta, (el) => el.tagName === 'A')[0].textContent, 'Join Android Beta');
+  assert.equal(findAll(enAnalysisDom, (el) => el.getAttribute('data-beta-cta') !== null).length, 0);
+  assert.equal(findAll(enAnalysisDom, (el) => el.tagName === 'A' && el.getAttribute('href') === '../penguji/').length, 0);
   assert.equal(findAll(enAnalysisDom, (el) => el.getAttribute('style') !== null).length, 0);
-
-  // 5) Dismissing hides CTA across both views and persists in localStorage across reload
-  const dismissBtn = findAll(enCta, (el) => el.tagName === 'BUTTON')[0];
-  dismissBtn.click();
-  assert.equal(mem.get(BETA_CTA_KEY), '1');
-  assert.equal(rerenders, 1);
-  assert.equal(findAll(views.experiment(emptyExp.id, 'layout'), (el) => el.getAttribute('data-beta-cta') !== null).length, 0);
-  assert.equal(findAll(views.experiment(sampleExp.id, 'analysis'), (el) => el.getAttribute('data-beta-cta') !== null).length, 0);
-
-  // Fresh views instance reading same storage stays dismissed
-  const reloadedViews = createViews(makeCtx());
-  assert.equal(findAll(reloadedViews.experiment(sampleExp.id, 'layout'), (el) => el.getAttribute('data-beta-cta') !== null).length, 0);
-  assert.equal(findAll(reloadedViews.experiment(sampleExp.id, 'analysis'), (el) => el.getAttribute('data-beta-cta') !== null).length, 0);
 });
 
 function withFakeDom(confirmImpl, fn) {
