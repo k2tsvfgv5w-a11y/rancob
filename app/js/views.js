@@ -75,7 +75,7 @@ export function createViews(ctx) {
 
   function selFor(e) {
     let s = sels.get(e.id);
-    if (!s) sels.set(e.id, (s = { sid: null, pid: null, test: 'dmrt', alpha: 0.05, view: null, focusPlot: null, errMode: 'sd', lastPaste: null }));
+    if (!s) sels.set(e.id, (s = { sid: null, pid: null, test: 'dmrt', alpha: 0.05, view: null, focusPlot: null, errMode: 'sd', chartStyle: 'color', lastPaste: null }));
     const sessions = sortedSessions(e);
     if (!sessions.some((x) => x.id === s.sid)) s.sid = sessions[0]?.id ?? null;
     if (!e.parameters.some((x) => x.id === s.pid)) s.pid = e.parameters[0]?.id ?? null;
@@ -967,6 +967,7 @@ export function createViews(ctx) {
   function barChartCard({ e, s, p, title, subtitle, items, fileBase }) {
     const f = fmt();
     const errMode = s.errMode ?? 'sd';
+    const chartStyle = s.chartStyle ?? 'color';
     const errText = errMode === 'sd' ? t('chart.errSd') : errMode === 'se' ? t('chart.errSe') : t('chart.errNone');
     const chartOpts = {
       title,
@@ -975,6 +976,8 @@ export function createViews(ctx) {
       ariaLabel: t('chart.aria', { param: p.name }),
       items,
       errMode,
+      chartStyle,
+      idPrefix: `rcb-${fileBase}`,
       fmtStat: f.stat,
     };
     const modes = [
@@ -982,16 +985,28 @@ export function createViews(ctx) {
       ['se', 'chart.errSe'],
       ['none', 'chart.errNone'],
     ];
+    const styles = [
+      ['color', 'chart.styleColor'],
+      ['bw', 'chart.styleBw'],
+    ];
     return h('div', { class: 'card chart-card' },
       h('div', { class: 'chart-head' },
         h('h4', {}, t('chart.title')),
-        h('div', { class: 'seg-pills', role: 'group', 'aria-label': t('chart.errGroup') },
-          modes.map(([mode, key]) => h('button', {
-            type: 'button',
-            class: 'seg-pill',
-            'aria-pressed': String(errMode === mode),
-            onclick: () => { s.errMode = mode; ctx.rerender(); },
-          }, t(key))))),
+        h('div', { class: 'chart-controls' },
+          h('div', { class: 'seg-pills', role: 'group', 'aria-label': t('chart.errGroup') },
+            modes.map(([mode, key]) => h('button', {
+              type: 'button',
+              class: 'seg-pill',
+              'aria-pressed': String(errMode === mode),
+              onclick: () => { s.errMode = mode; ctx.rerender(); },
+            }, t(key)))),
+          h('div', { class: 'seg-pills', role: 'group', 'aria-label': t('chart.styleGroup') },
+            styles.map(([mode, key]) => h('button', {
+              type: 'button',
+              class: 'seg-pill',
+              'aria-pressed': String(chartStyle === mode),
+              onclick: () => { s.chartStyle = mode; ctx.rerender(); },
+            }, t(key)))))),
       h('div', { class: 'chart-box' }, createBarChartElement(chartOpts)),
       h('div', { class: 'chart-actions' },
         h('button', {
@@ -1233,7 +1248,7 @@ export function createViews(ctx) {
     // Data check
     const check = st.check;
     const n = check.normality;
-    const checkCard = h('div', { class: 'card' }, h('h3', {}, t('check.title')),
+    const checkCard = h('div', { class: 'card check-card' }, h('h3', {}, t('check.title')),
       n ? h('p', {}, `${t('check.normality')}: `, t('check.wp', { w: f.num(n.w, 3), p: f.num(n.p, 3) }), ' · ',
         h('strong', { class: n.p >= 0.05 ? 'ok' : 'warn' }, n.p >= 0.05 ? t('check.normal') : t('check.notNormal')))
         : h('p', { class: 'muted' }, t('check.noNormality')),

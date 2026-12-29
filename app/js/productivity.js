@@ -3,8 +3,57 @@
 // Browser helpers keep strict CSP compliance: zero innerHTML, zero inline style=
 // on live DOM nodes, and PNG export strictly uses data:image/svg+xml (no blob:).
 
-const BAR_PALETTE = ['#1f6b3a', '#2b8248', '#3c9858', '#52ab6b', '#6ebd82', '#8ccf9b'];
+const BAR_PALETTE = ['#1f6b3a', '#3a8453', '#68a477', '#9bb3a1', '#4d8c5f', '#7fb48b'];
+const HATCH_KEYS = ['solid', 'diag', 'dots', 'empty', 'cross', 'horiz'];
 const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function sanitizeIdPrefix(raw) {
+  const s = String(raw ?? 'rcb').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  return s || 'rcb';
+}
+
+function hatchDefsMarkup(prefix) {
+  return [
+    '<defs>',
+    `<pattern id="${prefix}-solid" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#222222"/></pattern>`,
+    `<pattern id="${prefix}-diag" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#e6e6e6"/><line x1="0" y1="0" x2="0" y2="8" stroke="#222222" stroke-width="2.4"/></pattern>`,
+    `<pattern id="${prefix}-dots" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#f5f5f5"/><circle cx="2" cy="2" r="1.2" fill="#222222"/><circle cx="6" cy="6" r="1.2" fill="#222222"/></pattern>`,
+    `<pattern id="${prefix}-empty" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#ffffff"/></pattern>`,
+    `<pattern id="${prefix}-cross" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#efefef"/><line x1="0" y1="0" x2="8" y2="8" stroke="#222222" stroke-width="1.2"/><line x1="8" y1="0" x2="0" y2="8" stroke="#222222" stroke-width="1.2"/></pattern>`,
+    `<pattern id="${prefix}-horiz" width="8" height="6" patternUnits="userSpaceOnUse"><rect width="8" height="6" fill="#ececec"/><line x1="0" y1="3" x2="8" y2="3" stroke="#222222" stroke-width="1.6"/></pattern>`,
+    '</defs>',
+  ].join('');
+}
+
+function appendHatchDefs(nodeFn, parent, prefix) {
+  const defs = nodeFn('defs');
+  const pSolid = nodeFn('pattern', { id: `${prefix}-solid`, width: 8, height: 8, patternUnits: 'userSpaceOnUse' });
+  pSolid.append(nodeFn('rect', { width: 8, height: 8, fill: '#222222' }));
+
+  const pDiag = nodeFn('pattern', { id: `${prefix}-diag`, width: 8, height: 8, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
+  pDiag.append(nodeFn('rect', { width: 8, height: 8, fill: '#e6e6e6' }));
+  pDiag.append(nodeFn('line', { x1: 0, y1: 0, x2: 0, y2: 8, stroke: '#222222', 'stroke-width': 2.4 }));
+
+  const pDots = nodeFn('pattern', { id: `${prefix}-dots`, width: 8, height: 8, patternUnits: 'userSpaceOnUse' });
+  pDots.append(nodeFn('rect', { width: 8, height: 8, fill: '#f5f5f5' }));
+  pDots.append(nodeFn('circle', { cx: 2, cy: 2, r: 1.2, fill: '#222222' }));
+  pDots.append(nodeFn('circle', { cx: 6, cy: 6, r: 1.2, fill: '#222222' }));
+
+  const pEmpty = nodeFn('pattern', { id: `${prefix}-empty`, width: 8, height: 8, patternUnits: 'userSpaceOnUse' });
+  pEmpty.append(nodeFn('rect', { width: 8, height: 8, fill: '#ffffff' }));
+
+  const pCross = nodeFn('pattern', { id: `${prefix}-cross`, width: 8, height: 8, patternUnits: 'userSpaceOnUse' });
+  pCross.append(nodeFn('rect', { width: 8, height: 8, fill: '#efefef' }));
+  pCross.append(nodeFn('line', { x1: 0, y1: 0, x2: 8, y2: 8, stroke: '#222222', 'stroke-width': 1.2 }));
+  pCross.append(nodeFn('line', { x1: 8, y1: 0, x2: 0, y2: 8, stroke: '#222222', 'stroke-width': 1.2 }));
+
+  const pHoriz = nodeFn('pattern', { id: `${prefix}-horiz`, width: 8, height: 6, patternUnits: 'userSpaceOnUse' });
+  pHoriz.append(nodeFn('rect', { width: 8, height: 6, fill: '#ececec' }));
+  pHoriz.append(nodeFn('line', { x1: 0, y1: 3, x2: 8, y2: 3, stroke: '#222222', 'stroke-width': 1.6 }));
+
+  defs.append(pSolid, pDiag, pDots, pEmpty, pCross, pHoriz);
+  parent.append(defs);
+}
 
 export function escapeXml(str) {
   return String(str ?? '')
@@ -96,13 +145,24 @@ function truncateText(text, maxLen) {
 /**
  * Compute geometry and labels for a publication-ready vertical bar chart.
  */
-export function computeBarChartSpec({ title = '', yLabel = '', items = [], errMode = 'sd', fmtStat = (v) => String(v), subtitle = '' }) {
+export function computeBarChartSpec({
+  title = '',
+  yLabel = '',
+  items = [],
+  errMode = 'sd',
+  chartStyle = 'color',
+  idPrefix = 'rcb-pat',
+  fmtStat = (v) => String(v),
+  subtitle = '',
+}) {
   const safeItems = Array.isArray(items) ? items : [];
-  const width = Math.max(560, 120 + safeItems.length * 104);
-  const height = subtitle ? 326 : 310;
-  const padL = 62;
-  const padR = 24;
-  const padT = subtitle ? 52 : 36;
+  const isBw = chartStyle === 'bw';
+  const prefix = sanitizeIdPrefix(idPrefix);
+  const width = Math.max(560, 120 + safeItems.length * 108);
+  const height = subtitle ? 330 : 314;
+  const padL = 66;
+  const padR = 26;
+  const padT = subtitle ? 54 : 38;
   const padB = 64;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
@@ -123,7 +183,7 @@ export function computeBarChartSpec({ title = '', yLabel = '', items = [], errMo
   const toY = (v) => baselineY - (Math.max(0, Math.min(v, nice.max)) / nice.max) * plotH;
 
   const slotW = safeItems.length ? plotW / safeItems.length : plotW;
-  const barW = Math.min(58, Math.max(24, slotW * 0.56));
+  const barW = Math.min(64, Math.max(26, slotW * 0.56));
 
   const ticks = nice.ticks.map((v) => ({
     value: v,
@@ -141,20 +201,27 @@ export function computeBarChartSpec({ title = '', yLabel = '', items = [], errMo
     const errBotY = Math.min(baselineY, toY(Math.max(0, meanVal - errVal)));
     const hasErr = errMode !== 'none' && errVal > 0;
     const topAnchor = hasErr ? errTopY : barTopY;
-    const labelText = `${fmtStat(it.mean)}${it.letters ? ` ${it.letters}` : ''}`;
+    const meanText = fmtStat(it.mean);
+    const letters = String(it.letters ?? '');
+    const hatchKey = HATCH_KEYS[idx % HATCH_KEYS.length];
     return {
       x: Number((cx - barW / 2).toFixed(2)),
       y: Number(barTopY.toFixed(2)),
       w: Number(barW.toFixed(2)),
       h: Number(h.toFixed(2)),
+      rx: isBw ? 0 : 3,
       cx: Number(cx.toFixed(2)),
-      fill: BAR_PALETTE[idx % BAR_PALETTE.length],
+      fill: isBw ? `url(#${prefix}-${hatchKey})` : BAR_PALETTE[idx % BAR_PALETTE.length],
+      stroke: isBw ? '#1a1a1a' : null,
+      strokeWidth: isBw ? 1.3 : null,
       errX: Number(cx.toFixed(2)),
       errTopY: Number(errTopY.toFixed(2)),
       errBotY: Number(errBotY.toFixed(2)),
       hasErr,
-      labelText,
-      labelY: Number(Math.max(padT - 8, topAnchor - 8).toFixed(2)),
+      meanText,
+      letters,
+      labelText: `${meanText}${letters ? ` ${letters}` : ''}`,
+      labelY: Number(Math.max(padT - 8, topAnchor - 9).toFixed(2)),
       code: String(it.code ?? ''),
       descShort: truncateText(it.desc ?? '', 14),
     };
@@ -164,6 +231,8 @@ export function computeBarChartSpec({ title = '', yLabel = '', items = [], errMo
     title: String(title),
     subtitle: String(subtitle),
     yLabel: String(yLabel),
+    isBw,
+    idPrefix: prefix,
     width,
     height,
     padL,
@@ -184,41 +253,56 @@ export function computeBarChartSpec({ title = '', yLabel = '', items = [], errMo
 export function buildBarChartSvg(opts) {
   const sp = computeBarChartSpec(opts);
   const aria = opts.ariaLabel ?? sp.title ?? sp.yLabel;
-  const font = 'system-ui, -apple-system, Segoe UI, sans-serif';
+  const sans = 'IBM Plex Sans, system-ui, -apple-system, Segoe UI, sans-serif';
+  const mono = 'IBM Plex Mono, ui-monospace, SFMono-Regular, monospace';
   const parts = [
     `<svg xmlns="${SVG_NS}" viewBox="0 0 ${sp.width} ${sp.height}" width="${sp.width}" height="${sp.height}" role="img" aria-label="${escapeXml(aria)}">`,
-    `<rect x="0" y="0" width="${sp.width}" height="${sp.height}" rx="8" fill="#ffffff"/>`,
+    sp.isBw ? hatchDefsMarkup(sp.idPrefix) : '',
+    `<rect x="0" y="0" width="${sp.width}" height="${sp.height}" fill="#ffffff"/>`,
   ];
 
   if (sp.title) {
-    parts.push(`<text x="${sp.padL}" y="20" font-family="${font}" font-size="13" font-weight="700" fill="#17211b">${escapeXml(sp.title)}</text>`);
+    parts.push(`<text x="${sp.padL}" y="22" font-family="${sans}" font-size="13.5" font-weight="700" fill="#162018">${escapeXml(sp.title)}</text>`);
   }
   if (sp.subtitle) {
-    parts.push(`<text x="${sp.padL}" y="36" font-family="${font}" font-size="11" fill="#526158">${escapeXml(sp.subtitle)}</text>`);
+    parts.push(`<text x="${sp.padL}" y="38" font-family="${mono}" font-size="10.5" fill="#525e57">${escapeXml(sp.subtitle)}</text>`);
   }
 
   for (const tk of sp.ticks) {
-    parts.push(`<line x1="${sp.padL}" y1="${tk.y}" x2="${sp.width - sp.padR}" y2="${tk.y}" stroke="${tk.value === 0 ? '#6c7c72' : '#e0e7e2'}" stroke-width="1"/>`);
-    parts.push(`<text x="${sp.padL - 8}" y="${(tk.y + 4).toFixed(2)}" text-anchor="end" font-family="${font}" font-size="11" fill="#526158">${escapeXml(tk.label)}</text>`);
+    if (tk.value > 0) {
+      parts.push(`<line x1="${sp.padL}" y1="${tk.y}" x2="${sp.width - sp.padR}" y2="${tk.y}" stroke="${sp.isBw ? '#e6e6e6' : '#eaeee9'}" stroke-width="0.8" stroke-dasharray="2 3"/>`);
+    }
+    parts.push(`<line x1="${sp.padL - 5}" y1="${tk.y}" x2="${sp.padL}" y2="${tk.y}" stroke="#162018" stroke-width="1.25"/>`);
+    parts.push(`<text x="${sp.padL - 10}" y="${(tk.y + 4).toFixed(2)}" text-anchor="end" font-family="${mono}" font-size="11" fill="#3a423d">${escapeXml(tk.label)}</text>`);
   }
+
+  // Publication L-axis spines
+  parts.push(`<line x1="${sp.padL}" y1="${sp.padT}" x2="${sp.padL}" y2="${sp.baselineY}" stroke="#162018" stroke-width="1.4"/>`);
+  parts.push(`<line x1="${sp.padL}" y1="${sp.baselineY}" x2="${sp.width - sp.padR}" y2="${sp.baselineY}" stroke="#162018" stroke-width="1.4"/>`);
 
   if (sp.yLabel) {
     const cy = sp.padT + sp.plotH / 2;
-    parts.push(`<text x="16" y="${cy.toFixed(2)}" text-anchor="middle" font-family="${font}" font-size="11" font-weight="600" fill="#3a4a40" transform="rotate(-90 16 ${cy.toFixed(2)})">${escapeXml(sp.yLabel)}</text>`);
+    parts.push(`<text x="18" y="${cy.toFixed(2)}" text-anchor="middle" font-family="${sans}" font-size="11.5" font-weight="600" fill="#162018" transform="rotate(-90 18 ${cy.toFixed(2)})">${escapeXml(sp.yLabel)}</text>`);
   }
 
   for (const b of sp.bars) {
-    parts.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="3" fill="${b.fill}"/>`);
+    const strokeAttrs = b.stroke ? ` stroke="${b.stroke}" stroke-width="${b.strokeWidth}"` : '';
+    parts.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${b.rx}" fill="${b.fill}"${strokeAttrs}/>`);
     if (b.hasErr) {
       const cap = 6;
-      parts.push(`<line x1="${b.errX}" y1="${b.errTopY}" x2="${b.errX}" y2="${b.errBotY}" stroke="#17211b" stroke-width="1.5"/>`);
-      parts.push(`<line x1="${(b.errX - cap).toFixed(2)}" y1="${b.errTopY}" x2="${(b.errX + cap).toFixed(2)}" y2="${b.errTopY}" stroke="#17211b" stroke-width="1.5"/>`);
-      parts.push(`<line x1="${(b.errX - cap).toFixed(2)}" y1="${b.errBotY}" x2="${(b.errX + cap).toFixed(2)}" y2="${b.errBotY}" stroke="#17211b" stroke-width="1.5"/>`);
+      parts.push(`<line x1="${b.errX}" y1="${b.errTopY}" x2="${b.errX}" y2="${b.errBotY}" stroke="#162018" stroke-width="1.4"/>`);
+      parts.push(`<line x1="${(b.errX - cap).toFixed(2)}" y1="${b.errTopY}" x2="${(b.errX + cap).toFixed(2)}" y2="${b.errTopY}" stroke="#162018" stroke-width="1.4"/>`);
+      parts.push(`<line x1="${(b.errX - cap).toFixed(2)}" y1="${b.errBotY}" x2="${(b.errX + cap).toFixed(2)}" y2="${b.errBotY}" stroke="#162018" stroke-width="1.4"/>`);
     }
-    parts.push(`<text x="${b.cx}" y="${b.labelY}" text-anchor="middle" font-family="${font}" font-size="11" font-weight="700" fill="#17211b">${escapeXml(b.labelText)}</text>`);
-    parts.push(`<text x="${b.cx}" y="${sp.baselineY + 18}" text-anchor="middle" font-family="${font}" font-size="12" font-weight="700" fill="#17211b">${escapeXml(b.code)}</text>`);
+    const letterColor = sp.isBw ? '#111111' : '#1f6b3a';
+    const labelInner = b.letters
+      ? `${escapeXml(b.meanText)} <tspan font-weight="700" fill="${letterColor}">${escapeXml(b.letters)}</tspan>`
+      : escapeXml(b.meanText);
+    parts.push(`<text x="${b.cx}" y="${b.labelY}" text-anchor="middle" font-family="${mono}" font-size="11" font-weight="600" fill="#162018">${labelInner}</text>`);
+    parts.push(`<line x1="${b.cx}" y1="${sp.baselineY}" x2="${b.cx}" y2="${sp.baselineY + 5}" stroke="#162018" stroke-width="1.25"/>`);
+    parts.push(`<text x="${b.cx}" y="${sp.baselineY + 20}" text-anchor="middle" font-family="${mono}" font-size="12" font-weight="600" fill="#162018">${escapeXml(b.code)}</text>`);
     if (b.descShort) {
-      parts.push(`<text x="${b.cx}" y="${sp.baselineY + 34}" text-anchor="middle" font-family="${font}" font-size="10" fill="#526158">${escapeXml(b.descShort)}</text>`);
+      parts.push(`<text x="${b.cx}" y="${sp.baselineY + 36}" text-anchor="middle" font-family="${sans}" font-size="10.5" fill="#525e57">${escapeXml(b.descShort)}</text>`);
     }
   }
 
@@ -233,7 +317,8 @@ export function buildBarChartSvg(opts) {
 export function createBarChartElement(opts) {
   const sp = computeBarChartSpec(opts);
   const aria = opts.ariaLabel ?? sp.title ?? sp.yLabel;
-  const font = 'system-ui, -apple-system, Segoe UI, sans-serif';
+  const sans = 'IBM Plex Sans, system-ui, -apple-system, Segoe UI, sans-serif';
+  const mono = 'IBM Plex Mono, ui-monospace, SFMono-Regular, monospace';
   const make = (tag) => (typeof document.createElementNS === 'function'
     ? document.createElementNS(SVG_NS, tag)
     : document.createElement(tag));
@@ -254,46 +339,67 @@ export function createBarChartElement(opts) {
     'aria-label': aria,
   });
 
-  svg.append(node('rect', { x: 0, y: 0, width: sp.width, height: sp.height, rx: 8, fill: '#ffffff' }));
+  if (sp.isBw) appendHatchDefs(node, svg, sp.idPrefix);
+  svg.append(node('rect', { x: 0, y: 0, width: sp.width, height: sp.height, fill: '#ffffff' }));
 
   if (sp.title) {
-    svg.append(node('text', { x: sp.padL, y: 20, 'font-family': font, 'font-size': 13, 'font-weight': 700, fill: '#17211b' }, sp.title));
+    svg.append(node('text', { x: sp.padL, y: 22, 'font-family': sans, 'font-size': 13.5, 'font-weight': 700, fill: '#162018' }, sp.title));
   }
   if (sp.subtitle) {
-    svg.append(node('text', { x: sp.padL, y: 36, 'font-family': font, 'font-size': 11, fill: '#526158' }, sp.subtitle));
+    svg.append(node('text', { x: sp.padL, y: 38, 'font-family': mono, 'font-size': 10.5, fill: '#525e57' }, sp.subtitle));
   }
 
   for (const tk of sp.ticks) {
-    svg.append(node('line', { x1: sp.padL, y1: tk.y, x2: sp.width - sp.padR, y2: tk.y, stroke: tk.value === 0 ? '#6c7c72' : '#e0e7e2', 'stroke-width': 1 }));
-    svg.append(node('text', { x: sp.padL - 8, y: (tk.y + 4).toFixed(2), 'text-anchor': 'end', 'font-family': font, 'font-size': 11, fill: '#526158' }, tk.label));
+    if (tk.value > 0) {
+      svg.append(node('line', { x1: sp.padL, y1: tk.y, x2: sp.width - sp.padR, y2: tk.y, stroke: sp.isBw ? '#e6e6e6' : '#eaeee9', 'stroke-width': 0.8, 'stroke-dasharray': '2 3' }));
+    }
+    svg.append(node('line', { x1: sp.padL - 5, y1: tk.y, x2: sp.padL, y2: tk.y, stroke: '#162018', 'stroke-width': 1.25 }));
+    svg.append(node('text', { x: sp.padL - 10, y: (tk.y + 4).toFixed(2), 'text-anchor': 'end', 'font-family': mono, 'font-size': 11, fill: '#3a423d' }, tk.label));
   }
+
+  // Publication L-axis spines
+  svg.append(node('line', { x1: sp.padL, y1: sp.padT, x2: sp.padL, y2: sp.baselineY, stroke: '#162018', 'stroke-width': 1.4 }));
+  svg.append(node('line', { x1: sp.padL, y1: sp.baselineY, x2: sp.width - sp.padR, y2: sp.baselineY, stroke: '#162018', 'stroke-width': 1.4 }));
 
   if (sp.yLabel) {
     const cy = sp.padT + sp.plotH / 2;
     svg.append(node('text', {
-      x: 16,
+      x: 18,
       y: cy.toFixed(2),
       'text-anchor': 'middle',
-      'font-family': font,
-      'font-size': 11,
+      'font-family': sans,
+      'font-size': 11.5,
       'font-weight': 600,
-      fill: '#3a4a40',
-      transform: `rotate(-90 16 ${cy.toFixed(2)})`,
+      fill: '#162018',
+      transform: `rotate(-90 18 ${cy.toFixed(2)})`,
     }, sp.yLabel));
   }
 
+  const letterColor = sp.isBw ? '#111111' : '#1f6b3a';
   for (const b of sp.bars) {
-    svg.append(node('rect', { x: b.x, y: b.y, width: b.w, height: b.h, rx: 3, fill: b.fill }));
+    svg.append(node('rect', {
+      x: b.x,
+      y: b.y,
+      width: b.w,
+      height: b.h,
+      rx: b.rx,
+      fill: b.fill,
+      stroke: b.stroke,
+      'stroke-width': b.strokeWidth,
+    }));
     if (b.hasErr) {
       const cap = 6;
-      svg.append(node('line', { x1: b.errX, y1: b.errTopY, x2: b.errX, y2: b.errBotY, stroke: '#17211b', 'stroke-width': 1.5 }));
-      svg.append(node('line', { x1: (b.errX - cap).toFixed(2), y1: b.errTopY, x2: (b.errX + cap).toFixed(2), y2: b.errTopY, stroke: '#17211b', 'stroke-width': 1.5 }));
-      svg.append(node('line', { x1: (b.errX - cap).toFixed(2), y1: b.errBotY, x2: (b.errX + cap).toFixed(2), y2: b.errBotY, stroke: '#17211b', 'stroke-width': 1.5 }));
+      svg.append(node('line', { x1: b.errX, y1: b.errTopY, x2: b.errX, y2: b.errBotY, stroke: '#162018', 'stroke-width': 1.4 }));
+      svg.append(node('line', { x1: (b.errX - cap).toFixed(2), y1: b.errTopY, x2: (b.errX + cap).toFixed(2), y2: b.errTopY, stroke: '#162018', 'stroke-width': 1.4 }));
+      svg.append(node('line', { x1: (b.errX - cap).toFixed(2), y1: b.errBotY, x2: (b.errX + cap).toFixed(2), y2: b.errBotY, stroke: '#162018', 'stroke-width': 1.4 }));
     }
-    svg.append(node('text', { x: b.cx, y: b.labelY, 'text-anchor': 'middle', 'font-family': font, 'font-size': 11, 'font-weight': 700, fill: '#17211b' }, b.labelText));
-    svg.append(node('text', { x: b.cx, y: sp.baselineY + 18, 'text-anchor': 'middle', 'font-family': font, 'font-size': 12, 'font-weight': 700, fill: '#17211b' }, b.code));
+    const labelEl = node('text', { x: b.cx, y: b.labelY, 'text-anchor': 'middle', 'font-family': mono, 'font-size': 11, 'font-weight': 600, fill: '#162018' }, b.letters ? `${b.meanText} ` : b.meanText);
+    if (b.letters) labelEl.append(node('tspan', { 'font-weight': 700, fill: letterColor }, b.letters));
+    svg.append(labelEl);
+    svg.append(node('line', { x1: b.cx, y1: sp.baselineY, x2: b.cx, y2: sp.baselineY + 5, stroke: '#162018', 'stroke-width': 1.25 }));
+    svg.append(node('text', { x: b.cx, y: sp.baselineY + 20, 'text-anchor': 'middle', 'font-family': mono, 'font-size': 12, 'font-weight': 600, fill: '#162018' }, b.code));
     if (b.descShort) {
-      svg.append(node('text', { x: b.cx, y: sp.baselineY + 34, 'text-anchor': 'middle', 'font-family': font, 'font-size': 10, fill: '#526158' }, b.descShort));
+      svg.append(node('text', { x: b.cx, y: sp.baselineY + 36, 'text-anchor': 'middle', 'font-family': sans, 'font-size': 10.5, fill: '#525e57' }, b.descShort));
     }
   }
 

@@ -81,11 +81,19 @@ test('buildBarChartSvg escapes XML, toggles error bars (sd/se/none), and emits z
     assert.ok(svg.includes('P1&lt;x&gt;'));
   }
 
-  const errLines = (s) => (s.match(/stroke="#17211b" stroke-width="1\.5"/g) ?? []).length;
-  assert.equal(errLines(svgSd), 6); // 2 bars * (vertical + top cap + bottom cap)
-  assert.equal(errLines(svgSe), 6);
-  assert.equal(errLines(svgNone), 0);
+  const errLines = (s) => (s.match(/stroke="#162018" stroke-width="1\.4"/g) ?? []).length;
+  // Color mode: 2 L-axis spines + 2 bars * (vertical + top cap + bottom cap)
+  assert.equal(errLines(svgSd), 8);
+  assert.equal(errLines(svgSe), 8);
+  assert.equal(errLines(svgNone), 2);
   assert.notEqual(svgSd, svgSe);
+
+  // B/W Journal mode emits <defs>, <pattern>, url(#...), zero style=
+  const svgBw = P.buildBarChartSvg({ ...base, errMode: 'sd', chartStyle: 'bw', idPrefix: 'uji-bw' });
+  assert.ok(svgBw.includes('<defs>'));
+  assert.ok(svgBw.includes('<pattern id="uji-bw-solid"'));
+  assert.ok(svgBw.includes('fill="url(#uji-bw-solid)"'));
+  assert.doesNotMatch(svgBw, /\bstyle=/i);
 });
 
 test('buildResultHtml escapes HTML injection and builds ANOVA + post-hoc tables', () => {
@@ -182,11 +190,27 @@ test('analysis view renders SVG bar chart, ± SD column, and 3 export buttons wi
   const text = dom.textContent;
   assert.ok(text.includes('± SD'));
   assert.ok(text.includes('± SE'));
+  assert.ok(text.includes('Warna'));
+  assert.ok(text.includes('B/W Jurnal'));
   assert.ok(text.includes('Unduh SVG'));
   assert.ok(text.includes('Unduh PNG'));
   assert.ok(text.includes('Salin ke Word / Docs'));
   assert.ok(text.includes('Salin teks polos'));
   assert.ok(text.includes('Cetak / Simpan PDF'));
+
+  // B/W element builder produces <defs> & <pattern> nodes cleanly in MiniDom with zero style=
+  const bwEl = P.createBarChartElement({
+    title: 'Uji',
+    yLabel: 'cm',
+    items: [{ code: 'P1', desc: 'A', mean: 10, sd: 1, se: 0.5, letters: 'a' }],
+    errMode: 'sd',
+    chartStyle: 'bw',
+    idPrefix: 'mini-bw',
+    fmtStat: (v) => v.toFixed(2),
+  });
+  assert.equal(findAll(bwEl, (el) => el.getAttribute('style') !== null).length, 0);
+  assert.equal(findAll(bwEl, (el) => el.tagName === 'DEFS').length, 1);
+  assert.ok(findAll(bwEl, (el) => el.tagName === 'PATTERN').length >= 4);
 
   // Entry view renders Excel/Sheets paste bar cleanly with zero inline style=
   const entryDom = views.experiment(sampleExp.id, 'entry');

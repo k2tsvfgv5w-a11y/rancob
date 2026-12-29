@@ -2,7 +2,7 @@
 // Strictly caches ONLY same-origin GET assets so Supabase Auth/REST traffic
 // always goes directly to the network and is never cached.
 
-const CACHE_NAME = 'rancob-web-v1';
+const CACHE_NAME = 'rancob-web-v2';
 
 const PRECACHE = [
   './app/',
@@ -19,6 +19,13 @@ const PRECACHE = [
   './app/js/cloud-format.js',
   './app/js/cloud-sync.js',
   './app/js/pro-status.js',
+  './app/fonts/ibm-plex-sans-400.woff2',
+  './app/fonts/ibm-plex-sans-500.woff2',
+  './app/fonts/ibm-plex-sans-600.woff2',
+  './app/fonts/ibm-plex-sans-700.woff2',
+  './app/fonts/ibm-plex-mono-400.woff2',
+  './app/fonts/ibm-plex-mono-500.woff2',
+  './app/fonts/ibm-plex-mono-600.woff2',
   './shared/session.js',
   './akun/config.js',
   './style.css',
