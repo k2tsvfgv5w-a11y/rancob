@@ -2,3 +2,21 @@ core/.dart_tool/
 core/pubspec.lock
 core/pubspec_overrides.yaml
 mockups/
+
+# Environment variables (commit .env.example only)
+.env
+.env.*
+!.env.example
+
+# Credentials & keys
+*.pem
+*.key
+*.p12
+secrets.json
+
+# Dependencies, builds & OS artifacts
+node_modules/
+build/
+dist/
+.DS_Store
+*.log
