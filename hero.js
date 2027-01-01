@@ -4,7 +4,13 @@ const btn = document.getElementById('hero-shuffle');
 const seedEl = document.getElementById('hero-seed');
 
 if (grid && btn) {
-  const treatments = ['P1', 'P2', 'P3', 'P4'];
+  const en = (document.documentElement.lang || 'id').toLowerCase().startsWith('en');
+  const treatments = [
+    { code: en ? 'T1' : 'P1', cls: 'p1' },
+    { code: en ? 'T2' : 'P2', cls: 'p2' },
+    { code: en ? 'T3' : 'P3', cls: 'p3' },
+    { code: en ? 'T4' : 'P4', cls: 'p4' },
+  ];
   const shuffle = (arr) => {
     const out = arr.slice();
     for (let i = out.length - 1; i > 0; i--) {
@@ -21,9 +27,9 @@ if (grid && btn) {
       const order = shuffle(treatments);
       for (let col = 0; col < 4; col++) {
         const cell = cells[block * 4 + col];
-        const code = order[col];
-        cell.textContent = code;
-        cell.className = `cell ${code.toLowerCase()} is-pop`;
+        const item = order[col];
+        cell.textContent = item.code;
+        cell.className = `cell ${item.cls} is-pop`;
       }
     }
     if (seedEl) {
